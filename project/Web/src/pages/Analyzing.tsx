@@ -5,7 +5,10 @@ import { Search, Loader2, CheckCircle, XCircle, AlertTriangle, RotateCcw } from 
 import { Button } from "@/components/ui/button";
 import {
   analyzeWav,
+  exportDownloadSession,
   getAiServiceUrl,
+  loadPatientInfo,
+  saveLastResultRoute,
   saveResults,
   setAiServiceUrl,
   type StepResult,
@@ -173,6 +176,17 @@ const Analyzing = () => {
         return;
       }
 
+      // ── Keep reference to original uploaded/combined audio before splitting ──
+      const audioFilesForExport: { blob: Blob; filename: string }[] = [];
+      const isCombinedMode = steps.length === 1 && session[steps[0]].name === "lung_sound.wav";
+      if (isCombinedMode) {
+        try {
+          const combinedRes = await fetch(session[steps[0]].url);
+          audioFilesForExport.push({ blob: await combinedRes.blob(), filename: session[steps[0]].name });
+        } catch (err) {
+          console.warn("[Export] Failed to read combined audio:", err);
+        }
+      }
       // ── 1-file ESP32 mode: split lung_sound.wav into 4 × 5s segments ──
       if (steps.length === 1 && session[steps[0]].name === "lung_sound.wav") {
         setStatus(["กำลังแบ่งไฟล์เสียงเป็น 4 ตำแหน่ง (5วิ ต่อตำแหน่ง)..."]);
@@ -235,6 +249,9 @@ const Analyzing = () => {
         try {
           const blobRes = await fetch(url);
           const blob = await blobRes.blob();
+          if (!isCombinedMode) {
+            audioFilesForExport.push({ blob, filename: name });
+          }
           const file = new File([blob], name, { type: "audio/wav" });
 
           const prediction = await analyzeWav(file, name);
@@ -290,13 +307,15 @@ const Analyzing = () => {
         }
       }
 
-      // Find the best label to represent the overall result (the one with the worst severity)
+      // Find the best label & prediction to represent the overall result (worst severity)
       let worstLabel = "A";
+      let worstPrediction = results.find((r) => r.prediction !== null)?.prediction ?? null;
       for (const r of results) {
         if (r.prediction) {
           const rank = ranks[r.prediction.severity] ?? 0;
           if (rank === worstRank) {
             worstLabel = r.prediction.label;
+            worstPrediction = r.prediction;
             break;
           }
         }
@@ -304,6 +323,31 @@ const Analyzing = () => {
 
       // Normalize label (e.g., "E+F" -> "E + F") to match Result.tsx config keys
       const route = worstRank >= 0 ? worstLabel.replace(/\+/g, " + ") : "error";
+      saveLastResultRoute(route);
+
+      // Generate final filtered WAV + Auscura PDF + Reference bundle on AI Service
+      if (worstRank >= 0 && audioFilesForExport.length > 0 && worstPrediction) {
+        setStatus((s) => [...s, "กำลังสร้างไฟล์ PDF และไฟล์เสียงที่ผ่านการกรองสำหรับดาวน์โหลด..."]);
+        try {
+          await exportDownloadSession({
+            patient: loadPatientInfo(),
+            overall: {
+              label: route,
+              type: worstPrediction.type,
+              severity: worstPrediction.severity,
+              result_message: worstPrediction.result_message,
+              description: worstPrediction.description,
+              clinical_note: worstPrediction.clinical_note,
+            },
+            steps: results,
+            audioFiles: audioFilesForExport,
+          });
+          setStatus((s) => [...s, "✓ เตรียมหน้าดาวน์โหลด (QR Code / PDF / ไฟล์เสียง) เรียบร้อย"]);
+        } catch (exportErr) {
+          console.warn("[Export] Failed to create download bundle:", exportErr);
+          setStatus((s) => [...s, "⚠ สร้างไฟล์ดาวน์โหลดไม่สำเร็จ (ผลวิเคราะห์ยังแสดงได้ตามปกติ)"]);
+        }
+      }
 
       setTimeout(() => {
         if (!cancelled) navigate(`/result/${route}`);

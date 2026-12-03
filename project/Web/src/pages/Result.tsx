@@ -1,8 +1,8 @@
 import { useNavigate, useParams, Link } from "react-router-dom";
 import Layout from "@/components/Layout";
 import { Button } from "@/components/ui/button";
-import { Smile, Meh, Frown, AlertOctagon, RotateCcw, Home, Volume2, Activity } from "lucide-react";
-import { loadResults, type StepResult } from "@/lib/aiService";
+import { Smile, Meh, Frown, AlertOctagon, RotateCcw, Home, Volume2, Activity, Download, QrCode } from "lucide-react";
+import { loadDownloadBundle, loadResults, type StepResult } from "@/lib/aiService";
 
 type ResultType = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "I" | "J" | "E + F" | "E + G" | "E + H" | "F + H" | "G + I" | "D + A" | "D + B" | "D + C" | "D + E" | "D + F" | "D + G" | "D + H" | "D + I" | "D + J" | "J + G" | "error";
 
@@ -167,6 +167,9 @@ const Result = () => {
 
   const worstResult = sortedResults[0] ?? null;
 
+  // Download bundle (filtered WAV + Auscura PDF + reference WAV) created after analysis
+  const downloadBundle = type !== "error" ? loadDownloadBundle() : null;
+
   // Determine if we have multiple distinct audio URLs (per-step mode)
   const audioEntries = Object.entries(sessionData) as [string, { url: string; name: string }][];
   const hasMultipleAudio = audioEntries.length > 1;
@@ -279,6 +282,28 @@ const Result = () => {
                 })}
               </div>
             </div>
+          </div>
+        )}
+
+        {downloadBundle && (
+          <div
+            className="mb-6 bg-card rounded-2xl border border-primary/30 shadow-elegant p-5 flex flex-col sm:flex-row items-center gap-4 animate-fade-up"
+            style={{ animationDelay: "0.3s" }}
+          >
+            <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
+              <QrCode className="w-6 h-6 text-primary" />
+            </div>
+            <div className="flex-1 text-center sm:text-left">
+              <div className="font-bold text-foreground">ดาวน์โหลดผลตรวจ</div>
+              <div className="text-sm text-muted-foreground">
+                รายงาน PDF · ไฟล์เสียงที่ผ่านการกรอง · เสียงปอดปกติสำหรับเปรียบเทียบ (มี QR Code)
+              </div>
+            </div>
+            <Button asChild size="lg" className="gradient-hero h-12 px-6">
+              <Link to="/download">
+                <Download className="mr-2 w-5 h-5" /> ไปหน้าดาวน์โหลด
+              </Link>
+            </Button>
           </div>
         )}
 

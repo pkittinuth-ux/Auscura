@@ -6,6 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Label } from "@/components/ui/label";
 import { ArrowRight, Activity, ShieldCheck, Stethoscope } from "lucide-react";
 import lungs from "@/assets/lungs-hero.jpg";
+import { savePatientInfo } from "@/lib/aiService";
 
 const Index = () => {
   const navigate = useNavigate();
@@ -66,7 +67,10 @@ const Index = () => {
             <Button
               size="lg"
               disabled={!canNext}
-              onClick={() => navigate("/instructions")}
+              onClick={() => {
+                savePatientInfo({ age, gender });
+                navigate("/instructions");
+              }}
               className="w-full h-14 text-base font-semibold gradient-hero hover:opacity-95 transition-smooth shadow-soft"
             >
               Next <ArrowRight className="ml-2 w-5 h-5" />

@@ -10,6 +10,7 @@ import Recording from "./pages/Recording.tsx";
 import Analyzing from "./pages/Analyzing.tsx";
 import Result from "./pages/Result.tsx";
 import Sounds from "./pages/Sounds.tsx";
+import Download from "./pages/Download.tsx";
 
 const queryClient = new QueryClient();
 
@@ -26,6 +27,8 @@ const App = () => (
           <Route path="/analyzing" element={<Analyzing />} />
           <Route path="/result/:type" element={<Result />} />
           <Route path="/sounds" element={<Sounds />} />
+          <Route path="/download" element={<Download />} />
+          <Route path="/download/:sessionId" element={<Download />} />
           {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
           <Route path="*" element={<NotFound />} />
         </Routes>

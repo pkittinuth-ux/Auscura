@@ -1,6 +1,7 @@
 # Large datasets & local cache
 .cache/
 Auscura - วช/
+ai_service_deploy/downloads/
 
 # Python artifacts
 __pycache__/

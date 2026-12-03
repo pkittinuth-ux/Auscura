@@ -308,8 +308,158 @@ export function saveStepFile(step: number, file: File | Blob, name: string) {
 export function clearSession() {
   sessionStorage.removeItem(SESSION_KEY);
   sessionStorage.removeItem('auscura_results');
+  sessionStorage.removeItem('auscura_download_bundle');
+  sessionStorage.removeItem('auscura_last_result_route');
+  sessionStorage.removeItem('lung_sound_combined');
   sessionStorage.removeItem('esp32_auto_mode');
   sessionStorage.removeItem('esp32_model_mode');
+}
+
+export interface PatientInfo {
+  age: string;
+  gender: string;
+}
+
+const PATIENT_KEY = 'auscura_patient';
+const BUNDLE_KEY = 'auscura_download_bundle';
+const LAST_ROUTE_KEY = 'auscura_last_result_route';
+
+export function savePatientInfo(info: PatientInfo): void {
+  sessionStorage.setItem(PATIENT_KEY, JSON.stringify(info));
+}
+
+export function loadPatientInfo(): PatientInfo {
+  const raw = sessionStorage.getItem(PATIENT_KEY);
+  if (!raw) return { age: '', gender: '' };
+  try {
+    return JSON.parse(raw) as PatientInfo;
+  } catch {
+    return { age: '', gender: '' };
+  }
+}
+
+export function saveLastResultRoute(route: string): void {
+  sessionStorage.setItem(LAST_ROUTE_KEY, route);
+}
+
+export function loadLastResultRoute(): string {
+  return sessionStorage.getItem(LAST_ROUTE_KEY) || 'A';
+}
+
+export interface DownloadBundle {
+  session_id: string;
+  created_at: string;
+  share_base_url: string;
+  api_base_url?: string;
+  patient: PatientInfo;
+  overall: {
+    label: string;
+    type: string;
+    severity: string;
+    result_message: string;
+    description?: string;
+    clinical_note?: string;
+  };
+  steps: StepResult[];
+  files: {
+    analyzed_audio: string;
+    report_pdf: string;
+    reference_normal: string;
+  };
+}
+
+export function saveDownloadBundle(bundle: DownloadBundle): void {
+  sessionStorage.setItem(BUNDLE_KEY, JSON.stringify(bundle));
+}
+
+export function loadDownloadBundle(): DownloadBundle | null {
+  const raw = sessionStorage.getItem(BUNDLE_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as DownloadBundle;
+  } catch {
+    return null;
+  }
+}
+
+export async function exportDownloadSession(params: {
+  patient: PatientInfo;
+  overall: DownloadBundle['overall'];
+  steps: StepResult[];
+  audioFiles: { blob: Blob; filename: string }[];
+}): Promise<DownloadBundle> {
+  const targets = getAiTargets();
+  let lastError: Error | null = null;
+
+  for (const base of targets) {
+    const endpoint = `${base}/export-session`;
+    try {
+      const form = new FormData();
+      form.append(
+        'metadata',
+        JSON.stringify({
+          patient: params.patient,
+          overall: params.overall,
+          steps: params.steps,
+        })
+      );
+      params.audioFiles.forEach(({ blob, filename }) => {
+        form.append('files', blob, filename);
+      });
+
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        body: form,
+        signal: AbortSignal.timeout(45000),
+      });
+
+      const contentType = res.headers.get('content-type') ?? '';
+      if (contentType.includes('text/html')) {
+        lastError = new Error('ยังไม่ได้ตั้งค่า AI Service URL (VITE_AI_URL)');
+        continue;
+      }
+
+      if (res.ok) {
+        const bundle = (await res.json()) as DownloadBundle;
+        bundle.api_base_url = base;
+        saveDownloadBundle(bundle);
+        return bundle;
+      }
+
+      const err = await res.json().catch(() => ({ detail: res.statusText }));
+      lastError = new Error(err.detail || `HTTP ${res.status}`);
+    } catch (e: unknown) {
+      lastError = e instanceof Error ? e : new Error(String(e));
+    }
+  }
+
+  throw lastError || new Error('ไม่สามารถสร้างชุดไฟล์ดาวน์โหลดได้');
+}
+
+export async function fetchSessionBundle(sessionId: string): Promise<DownloadBundle> {
+  const targets = getAiTargets();
+  let lastError: Error | null = null;
+
+  for (const base of targets) {
+    const endpoint = `${base}/session/${encodeURIComponent(sessionId)}`;
+    try {
+      const res = await fetch(endpoint, { signal: AbortSignal.timeout(15000) });
+      const contentType = res.headers.get('content-type') ?? '';
+      if (contentType.includes('text/html')) continue;
+      if (res.ok) {
+        const bundle = (await res.json()) as DownloadBundle;
+        bundle.api_base_url = base;
+        saveDownloadBundle(bundle);
+        return bundle;
+      }
+      const err = await res.json().catch(() => ({ detail: res.statusText }));
+      lastError = new Error(err.detail || `HTTP ${res.status}`);
+    } catch (e: unknown) {
+      lastError = e instanceof Error ? e : new Error(String(e));
+    }
+  }
+
+  throw lastError || new Error('ไม่พบข้อมูลชุดไฟล์ดาวน์โหลด');
 }
 
 export function saveResults(results: StepResult[]) {
