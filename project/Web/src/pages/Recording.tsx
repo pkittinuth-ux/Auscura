@@ -18,6 +18,47 @@ const ENV_BACKEND_URL = ((import.meta.env.VITE_BACKEND_URL as string | undefined
 const BACKEND_URL = ENV_BACKEND_URL || `http://${window.location.hostname}:8888`;
 const IS_HTTPS_HOSTED = window.location.protocol === "https:" && !ENV_BACKEND_URL;
 
+// ── Remote access key ──────────────────────────────────────────────────────
+// When the Node backend is reached through a public tunnel it requires a key.
+// The key is NOT built into the site: the user enters it once and it is kept
+// in this browser's localStorage. LAN access to the backend needs no key.
+const BACKEND_KEY_STORAGE = "auscura_backend_key";
+
+function getBackendKey(): string {
+  try {
+    return localStorage.getItem(BACKEND_KEY_STORAGE) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function backendUrl(path: string): string {
+  const u = new URL(BACKEND_URL + path);
+  const key = getBackendKey();
+  if (key) u.searchParams.set("key", key);
+  return u.toString();
+}
+
+function backendWsUrl(): string {
+  return backendUrl("/?client=browser").replace(/^http/, "ws");
+}
+
+/** fetch() to the backend; on 401 ask once for the access key, save it, and retry. */
+async function backendFetch(path: string): Promise<Response> {
+  const res = await fetch(backendUrl(path));
+  if (res.status !== 401) return res;
+  const entered = window.prompt(
+    "Backend ต้องใช้รหัสเข้าถึง (Access key)\nดูรหัสได้ที่หน้าต่าง Node backend บนเครื่องเซิร์ฟเวอร์ (บรรทัด 🔑 Remote access key)"
+  );
+  if (!entered || !entered.trim()) return res;
+  try {
+    localStorage.setItem(BACKEND_KEY_STORAGE, entered.trim());
+  } catch {
+    // storage unavailable — key is used for this request only
+  }
+  return fetch(backendUrl(path));
+}
+
 const Recording = () => {
   const { step = "0" } = useParams();
   const idx = Math.max(0, Math.min(TOTAL_STEPS - 1, parseInt(step, 10) || 0));
@@ -111,7 +152,7 @@ const Recording = () => {
     for (let attempt = 1; attempt <= MAX_READY_RETRIES; attempt++) {
       await new Promise((resolve) => setTimeout(resolve, RETRY_INTERVAL));
       try {
-        const r = await fetch(`${BACKEND_URL}/ready?t=${Date.now()}`);
+        const r = await backendFetch(`/ready?t=${Date.now()}`);
         if (r.ok) {
           const json = await r.json();
           if (json.ready === true) { ready = true; break; }
@@ -130,7 +171,7 @@ const Recording = () => {
     // ── Phase 2: fetch the actual file ────────────────────────────────────
     try {
       console.log("[Audio] Backend ready — fetching clean_recording.wav...");
-      const res = await fetch(`${BACKEND_URL}/clean_recording.wav?t=${Date.now()}`);
+      const res = await backendFetch(`/clean_recording.wav?t=${Date.now()}`);
       if (!res.ok) {
         console.error(`[Audio] HTTP ${res.status} when fetching file.`);
         return false;
@@ -175,7 +216,7 @@ const Recording = () => {
 
     try {
       console.log("[Stop] Sending stop command to ESP32 via backend...");
-      await fetch(`${BACKEND_URL}/stop`);
+      await backendFetch("/stop");
 
       setEsp32Status("fetching");
       const ok = await fetchRealAudio(0);
@@ -256,10 +297,14 @@ const Recording = () => {
     sessionStorage.setItem("esp32_auto_mode", "true");
 
     try {
+      // Make sure we can reach the backend (and have its access key) before opening the WebSocket
+      const probe = await backendFetch(`/ready?t=${Date.now()}`);
+      if (!probe.ok) throw new Error(`Backend HTTP ${probe.status}`);
+
       console.log(`[ESP32] Opening WebSocket first — step ${idx}`);
 
       // ── Open WebSocket BEFORE sending /start so no messages are missed ──
-      const wsUrl = BACKEND_URL.replace("http", "ws") + "/?client=browser";
+      const wsUrl = backendWsUrl();
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
@@ -295,7 +340,8 @@ const Recording = () => {
 
       // Signal backend to start session, then show the Start button
       console.log(`[ESP32] Sending /start to backend — step ${idx}`);
-      await fetch(`${BACKEND_URL}/start`);
+      const startRes = await backendFetch("/start");
+      if (!startRes.ok) throw new Error(`Backend HTTP ${startRes.status}`);
       setEsp32Status("ready_to_start");
       setReadyToStart(true);
 
@@ -322,7 +368,7 @@ const Recording = () => {
     setEsp32Status("ready_to_start");
     setReadyToStart(true);
 
-    const wsUrl = BACKEND_URL.replace("http", "ws") + "/?client=browser";
+    const wsUrl = backendWsUrl();
     const ws = new WebSocket(wsUrl);
     wsRef.current = ws;
 
@@ -367,7 +413,7 @@ const Recording = () => {
     setFileName(`ESP32 ตำแหน่ง ${idx + 1}`);
     setFileReady(true);   // ← starts the countdown immediately, same as ir_detected did
     console.log(`[ESP32] User pressed Start — sending /start_pos for step ${idx}`);
-    fetch(`${BACKEND_URL}/start_pos`).catch(err =>
+    backendFetch("/start_pos").catch(err =>
       console.error("[ESP32] Failed to send start_pos:", err)
     );
   }, [idx]);
@@ -532,7 +578,7 @@ const Recording = () => {
                   setEsp32Status("idle");
                   setReadyToStart(false);
                   stoppingRef.current = false;
-                  try { await fetch(`${BACKEND_URL}/stop`); } catch (e) { console.error(e); }
+                  try { await backendFetch("/stop"); } catch (e) { console.error(e); }
                 }}
               >
                 ยกเลิก
@@ -581,7 +627,7 @@ const Recording = () => {
                     setEsp32Status("idle");
                     stoppingRef.current = false;
                     try {
-                      await fetch(`${BACKEND_URL}/stop`);
+                      await backendFetch("/stop");
                     } catch (e) {
                       console.error(e);
                     }
