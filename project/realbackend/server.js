@@ -127,6 +127,17 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // /status — how many ESP32 devices are connected, so the web can warn before recording
+  if (req.url.startsWith('/status')) {
+    let esp32 = 0;
+    wss.clients.forEach((c) => {
+      if (c.readyState === WebSocket.OPEN && c.clientType !== 'browser') esp32++;
+    });
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ esp32_connected: esp32 }));
+    return;
+  }
+
   // /ready — returns { ready: true/false } so frontend can poll without fetching the whole file
   if (req.url.startsWith('/ready')) {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });

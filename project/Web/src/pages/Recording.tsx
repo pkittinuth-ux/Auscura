@@ -265,9 +265,22 @@ const Recording = () => {
     sessionStorage.setItem("esp32_auto_mode", "true");
 
     try {
-      // Make sure we can reach the backend (and have its access key) before opening the WebSocket
-      const probe = await backendFetch(`/ready?t=${Date.now()}`);
+      // Make sure the backend is reachable and an ESP32 is actually connected to it
+      const probe = await backendFetch(`/status?t=${Date.now()}`);
       if (!probe.ok) throw new Error(`Backend HTTP ${probe.status}`);
+      const status = (await probe.json().catch(() => ({}))) as { esp32_connected?: number };
+      if (status.esp32_connected === 0) {
+        alert(
+          "Backend ทำงานอยู่ แต่ยังไม่มีอุปกรณ์ ESP32 เชื่อมต่อเข้ามา\n" +
+            "กรุณาตรวจสอบว่า ESP32 เปิดอยู่ และต่อ Wi-Fi วงเดียวกับเครื่องที่รัน Backend แล้วลองใหม่"
+        );
+        setMode("idle");
+        setEsp32Recording(false);
+        setEsp32Status("idle");
+        setReadyToStart(false);
+        sessionStorage.removeItem("esp32_auto_mode");
+        return;
+      }
 
       console.log(`[ESP32] Opening WebSocket first — step ${idx}`);
 
