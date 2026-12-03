@@ -292,7 +292,8 @@ function saveRecording() {
   console.log('[Processing] Applying Butterworth Bandpass Filter...');
   const filterCmd = `"${PYTHON_BIN}" "${FILTER_SCRIPT}" "${currentRawPath}" "${currentCleanPath}"`;
   console.log('[Filter CMD]', filterCmd);
-  exec(filterCmd, { cwd: __dirname }, (error, stdout, stderr) => {
+  // UTF-8 stdout so Python can print paths containing Thai characters on Windows
+  exec(filterCmd, { cwd: __dirname, env: { ...process.env, PYTHONIOENCODING: 'utf-8' } }, (error, stdout, stderr) => {
     if (error) {
       console.error(`[Filter Error] Code: ${error.code}, Message: ${error.message}`);
       if (stderr) console.error(`[Filter Stderr] ${stderr.trim()}`);
