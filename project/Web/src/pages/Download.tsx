@@ -19,6 +19,8 @@ import {
   fetchSessionBundle,
   loadDownloadBundle,
   loadLastResultRoute,
+  loadResults,
+  rebuildDownloadBundle,
   type DownloadBundle,
 } from "@/lib/aiService";
 
@@ -118,6 +120,20 @@ const Download = () => {
   }, [bundle, sessionId]);
 
   const resultRoute = loadLastResultRoute();
+  const [building, setBuilding] = useState(false);
+  const canRebuild = !sessionId && loadResults().some((r) => r.prediction);
+
+  const buildBundle = async () => {
+    setBuilding(true);
+    setError(null);
+    try {
+      setBundle(await rebuildDownloadBundle());
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBuilding(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -136,15 +152,37 @@ const Download = () => {
         <div className="max-w-xl mx-auto py-16 text-center animate-fade-up">
           <h1 className="text-3xl font-bold mb-4">ยังไม่มีไฟล์สำหรับดาวน์โหลด</h1>
           <p className="text-muted-foreground mb-8">
-            {error
-              ? `ไม่สามารถโหลดข้อมูลได้: ${error}`
+            {canRebuild
+              ? "กดปุ่มด้านล่างเพื่อสร้างรายงาน PDF และไฟล์เสียงที่ผ่านการกรองจากการตรวจครั้งล่าสุด"
               : "หน้าดาวน์โหลดจะพร้อมหลังจากวิเคราะห์ผลเสียงปอดเสร็จแล้ว กรุณาเริ่มตรวจใหม่อีกครั้ง"}
           </p>
-          <Button asChild size="lg" className="gradient-hero h-12 px-8">
-            <Link to="/">
-              <RotateCcw className="mr-2 w-4 h-4" /> เริ่มตรวจใหม่
-            </Link>
-          </Button>
+          {error && <p className="text-destructive text-sm mb-6">{error}</p>}
+          <div className="flex flex-col sm:flex-row gap-3 justify-center">
+            {canRebuild && (
+              <Button size="lg" onClick={buildBundle} disabled={building} className="gradient-hero h-12 px-8">
+                {building ? (
+                  <Loader2 className="mr-2 w-4 h-4 animate-spin" />
+                ) : (
+                  <DownloadIcon className="mr-2 w-4 h-4" />
+                )}
+                {building ? "กำลังสร้างไฟล์..." : "สร้างไฟล์ดาวน์โหลด"}
+              </Button>
+            )}
+            {canRebuild && (
+              <Button asChild size="lg" variant="outline" className="h-12 px-8">
+                <Link to={`/result/${resultRoute}`}>
+                  <ArrowLeft className="mr-2 w-4 h-4" /> กลับไปหน้าผลตรวจ
+                </Link>
+              </Button>
+            )}
+            {!canRebuild && (
+              <Button asChild size="lg" className="gradient-hero h-12 px-8">
+                <Link to="/">
+                  <RotateCcw className="mr-2 w-4 h-4" /> เริ่มตรวจใหม่
+                </Link>
+              </Button>
+            )}
+          </div>
         </div>
       </Layout>
     );

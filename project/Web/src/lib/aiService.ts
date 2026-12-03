@@ -470,3 +470,64 @@ export function loadResults(): StepResult[] {
   const raw = sessionStorage.getItem('auscura_results');
   return raw ? JSON.parse(raw) : [];
 }
+
+/**
+ * Rebuild the download bundle for the analysis that was just shown, using the
+ * recording still held by this browser tab. Used when the bundle was not created
+ * during analysis (e.g. the AI service was offline at that moment).
+ * Fails if the tab was reloaded, because the recording's blob URLs are gone.
+ */
+export async function rebuildDownloadBundle(): Promise<DownloadBundle> {
+  const results = loadResults();
+  const withPrediction = results.filter((r) => r.prediction);
+  if (withPrediction.length === 0) {
+    throw new Error('ไม่พบผลวิเคราะห์ในแท็บนี้ กรุณาตรวจใหม่อีกครั้ง');
+  }
+
+  // Overall = the prediction with the worst severity (same rule as the analysis page)
+  const rank: Record<string, number> = { Good: 0, Warning: 1, Bad: 2 };
+  const worst = withPrediction.reduce((a, b) =>
+    (rank[b.prediction!.severity] ?? 0) > (rank[a.prediction!.severity] ?? 0) ? b : a
+  ).prediction!;
+
+  // Audio: the full ESP32 recording if there was one, else each position's file
+  const sources: { url: string; name: string }[] = [];
+  const combinedUrl = sessionStorage.getItem('lung_sound_combined');
+  if (combinedUrl) {
+    sources.push({ url: combinedUrl, name: 'lung_sound.wav' });
+  } else {
+    const raw = sessionStorage.getItem(SESSION_KEY);
+    const session: Record<string, { url: string; name: string }> = raw ? JSON.parse(raw) : {};
+    Object.keys(session)
+      .map(Number)
+      .sort((a, b) => a - b)
+      .forEach((k) => sources.push(session[k]));
+  }
+
+  const audioFiles: { blob: Blob; filename: string }[] = [];
+  for (const { url, name } of sources) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) audioFiles.push({ blob: await res.blob(), filename: name });
+    } catch {
+      // blob URL no longer valid (tab reloaded)
+    }
+  }
+  if (audioFiles.length === 0) {
+    throw new Error('ไฟล์เสียงของการตรวจครั้งนี้ไม่อยู่ในแท็บแล้ว (อาจรีเฟรชหน้า) กรุณาตรวจใหม่อีกครั้ง');
+  }
+
+  return exportDownloadSession({
+    patient: loadPatientInfo(),
+    overall: {
+      label: loadLastResultRoute(),
+      type: worst.type,
+      severity: worst.severity,
+      result_message: worst.result_message,
+      description: worst.description,
+      clinical_note: worst.clinical_note,
+    },
+    steps: results,
+    audioFiles,
+  });
+}

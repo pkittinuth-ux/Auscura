@@ -167,8 +167,11 @@ const Result = () => {
 
   const worstResult = sortedResults[0] ?? null;
 
-  // Download bundle (filtered WAV + Auscura PDF + reference WAV) created after analysis
-  const downloadBundle = type !== "error" ? loadDownloadBundle() : null;
+  // Download bundle (filtered WAV + Auscura PDF + reference WAV) created after analysis.
+  // The download button is always shown for a real result; if the bundle is missing,
+  // the download page can build it again from this tab's recording.
+  const canDownload = type !== "error";
+  const downloadBundle = canDownload ? loadDownloadBundle() : null;
 
   // Determine if we have multiple distinct audio URLs (per-step mode)
   const audioEntries = Object.entries(sessionData) as [string, { url: string; name: string }][];
@@ -204,7 +207,13 @@ const Result = () => {
               : r.message}
           </p>
 
-
+          {canDownload && (
+            <Button asChild size="lg" className="gradient-hero h-12 px-8 mt-4 shadow-soft">
+              <Link to="/download">
+                <Download className="mr-2 w-5 h-5" /> ดาวน์โหลดผลตรวจ (PDF / ไฟล์เสียง / QR Code)
+              </Link>
+            </Button>
+          )}
 
           {type === "error" && (
             <Button
@@ -285,7 +294,7 @@ const Result = () => {
           </div>
         )}
 
-        {downloadBundle && (
+        {canDownload && (
           <div
             className="mb-6 bg-card rounded-2xl border border-primary/30 shadow-elegant p-5 flex flex-col sm:flex-row items-center gap-4 animate-fade-up"
             style={{ animationDelay: "0.3s" }}
@@ -296,7 +305,9 @@ const Result = () => {
             <div className="flex-1 text-center sm:text-left">
               <div className="font-bold text-foreground">ดาวน์โหลดผลตรวจ</div>
               <div className="text-sm text-muted-foreground">
-                รายงาน PDF · ไฟล์เสียงที่ผ่านการกรอง · เสียงปอดปกติสำหรับเปรียบเทียบ (มี QR Code)
+                {downloadBundle
+                  ? "รายงาน PDF · ไฟล์เสียงที่ผ่านการกรอง · เสียงปอดปกติสำหรับเปรียบเทียบ (มี QR Code)"
+                  : "ยังไม่ได้สร้างไฟล์ดาวน์โหลด — กดเพื่อสร้างรายงาน PDF และไฟล์เสียงพร้อม QR Code"}
               </div>
             </div>
             <Button asChild size="lg" className="gradient-hero h-12 px-6">
