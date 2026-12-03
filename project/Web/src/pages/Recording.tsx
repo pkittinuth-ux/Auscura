@@ -19,44 +19,12 @@ const BACKEND_URL = ENV_BACKEND_URL || `http://${window.location.hostname}:8888`
 const IS_HTTPS_HOSTED = window.location.protocol === "https:" && !ENV_BACKEND_URL;
 
 // ── Remote access key ──────────────────────────────────────────────────────
-// When the Node backend is reached through a public tunnel it requires a key.
-// The key is NOT built into the site: the user enters it once and it is kept
-// in this browser's localStorage. LAN access to the backend needs no key.
-const BACKEND_KEY_STORAGE = "auscura_backend_key";
-
-function getBackendKey(): string {
-  try {
-    return localStorage.getItem(BACKEND_KEY_STORAGE) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-function backendUrl(path: string): string {
-  const u = new URL(BACKEND_URL + path);
-  const key = getBackendKey();
-  if (key) u.searchParams.set("key", key);
-  return u.toString();
-}
-
 function backendWsUrl(): string {
-  return backendUrl("/?client=browser").replace(/^http/, "ws");
+  return `${BACKEND_URL}/?client=browser`.replace(/^http/, "ws");
 }
 
-/** fetch() to the backend; on 401 ask once for the access key, save it, and retry. */
-async function backendFetch(path: string): Promise<Response> {
-  const res = await fetch(backendUrl(path));
-  if (res.status !== 401) return res;
-  const entered = window.prompt(
-    "Backend ต้องใช้รหัสเข้าถึง (Access key)\nดูรหัสได้ที่หน้าต่าง Node backend บนเครื่องเซิร์ฟเวอร์ (บรรทัด 🔑 Remote access key)"
-  );
-  if (!entered || !entered.trim()) return res;
-  try {
-    localStorage.setItem(BACKEND_KEY_STORAGE, entered.trim());
-  } catch {
-    // storage unavailable — key is used for this request only
-  }
-  return fetch(backendUrl(path));
+function backendFetch(path: string): Promise<Response> {
+  return fetch(`${BACKEND_URL}${path}`);
 }
 
 const Recording = () => {

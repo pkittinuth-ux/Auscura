@@ -50,6 +50,3 @@ Thumbs.db
 
 # Misc
 *.local
-
-# Access key for remote (Funnel) requests — never commit
-.backend_key

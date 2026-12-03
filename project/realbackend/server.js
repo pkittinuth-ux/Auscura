@@ -4,7 +4,6 @@ const fs = require('fs');
 const path = require('path');
 const { exec } = require('child_process');
 const url = require('url');
-const crypto = require('crypto');
 
 // Absolute path to filter_audio.py — works regardless of CWD when server is started
 const FILTER_SCRIPT = path.join(__dirname, 'filter_audio.py');
@@ -30,49 +29,6 @@ function nextSaveIndex(dir, prefix) {
   return String(Math.min(next, 9999)).padStart(4, '0');
 }
 
-// ================= Remote Access Key =================
-// Requests that arrive through a public tunnel (Tailscale Funnel / reverse proxy) or from a
-// non-LAN address must carry this key as ?key=... (or X-Auscura-Key header).
-// Direct LAN connections (ESP32, local web app) stay trusted, as before.
-// Key source: env AUSCURA_BACKEND_KEY, else .backend_key next to this file (created on first run).
-const KEY_FILE = path.join(__dirname, '.backend_key');
-function loadAccessKey() {
-  const fromEnv = (process.env.AUSCURA_BACKEND_KEY || '').trim();
-  if (fromEnv) return fromEnv;
-  if (fs.existsSync(KEY_FILE)) {
-    const k = fs.readFileSync(KEY_FILE, 'utf8').trim();
-    if (k) return k;
-  }
-  const k = crypto.randomBytes(12).toString('hex');
-  fs.writeFileSync(KEY_FILE, k + '\n');
-  return k;
-}
-const ACCESS_KEY = loadAccessKey();
-
-function isTrustedLocalAddress(addr) {
-  const a = (addr || '').replace(/^::ffff:/, '');
-  return a === '::1' || /^127\./.test(a) || /^10\./.test(a) || /^192\.168\./.test(a) ||
-    /^172\.(1[6-9]|2\d|3[01])\./.test(a) || /^fe80:/i.test(a);
-}
-
-/** True when the request came through a tunnel/proxy or from outside the LAN. */
-function isRemoteRequest(req) {
-  if (req.headers['x-forwarded-for'] || req.headers['tailscale-funnel-request'] || req.headers['forwarded']) return true;
-  return !isTrustedLocalAddress(req.socket && req.socket.remoteAddress);
-}
-
-function keyMatches(provided) {
-  const a = Buffer.from(String(provided || ''));
-  const b = Buffer.from(ACCESS_KEY);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
-
-function isAuthorized(req) {
-  if (!isRemoteRequest(req)) return true;
-  const q = url.parse(req.url || '', true).query;
-  return keyMatches(q.key || req.headers['x-auscura-key']);
-}
-
 // ================= State =================
 let isRecording = false;
 let audioChunks = [];
@@ -93,20 +49,12 @@ const server = http.createServer((req, res) => {
   // เพิ่ม CORS Header
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Auscura-Key');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
   // Handle preflight
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
     res.end();
-    return;
-  }
-
-  // Remote (tunnel) requests must carry the access key
-  if (!isAuthorized(req)) {
-    console.warn(`[Auth] Rejected remote request without valid key: ${req.method} ${req.url.split('?')[0]}`);
-    res.writeHead(401, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: 'unauthorized', detail: 'Missing or invalid access key' }));
     return;
   }
 
@@ -214,14 +162,7 @@ const server = http.createServer((req, res) => {
 });
 
 // ================= WebSocket =================
-const wss = new WebSocket.Server({
-  server,
-  verifyClient: (info, done) => {
-    if (isAuthorized(info.req)) return done(true);
-    console.warn('[Auth] Rejected remote WebSocket without valid key');
-    done(false, 401, 'Unauthorized');
-  },
-});
+const wss = new WebSocket.Server({ server });
 
 wss.on('connection', (ws, req) => {
   const parsedUrl = url.parse(req.url || '', true);
@@ -409,8 +350,6 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`- External Access: http://[YOUR_IP]:${PORT} (Use this for ESP32)`);
   console.log(`- WebSocket URL: ws://[YOUR_IP]:${PORT}`);
   console.log(`- Audio File URL: http://[YOUR_IP]:${PORT}/recording.wav`);
-  console.log(`\n🔑 Remote access key (for the web app via Funnel): ${ACCESS_KEY}`);
-  console.log('   LAN connections (ESP32 / local web) do not need the key.');
 
   // Start background IP Publisher service (MQTT -> HiveMQ)
   const PUBLISH_IP_SCRIPT = path.join(__dirname, '..', 'publish_ip.py');
