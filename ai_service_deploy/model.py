@@ -193,15 +193,25 @@ def save_model(model, path='lung_model.joblib'):
     joblib.dump(model, abs_path)
     print(f"Model saved to {abs_path}")
 
+_MODEL_CACHE = {}
+
 def load_model_file(path='lung_model.joblib'):
     script_dir = os.path.dirname(os.path.abspath(__file__))
     abs_path = os.path.join(script_dir, path)
+    if abs_path in _MODEL_CACHE:
+        return _MODEL_CACHE[abs_path]
     if os.path.exists(abs_path):
-        return joblib.load(abs_path)
+        model = joblib.load(abs_path)
+        _MODEL_CACHE[abs_path] = model
+        return model
     # Fallback to Original/ directory
     fallback_path = os.path.join(script_dir, 'Original', path)
+    if fallback_path in _MODEL_CACHE:
+        return _MODEL_CACHE[fallback_path]
     if os.path.exists(fallback_path):
-        return joblib.load(fallback_path)
+        model = joblib.load(fallback_path)
+        _MODEL_CACHE[fallback_path] = model
+        return model
     return None
 
 if __name__ == "__main__":

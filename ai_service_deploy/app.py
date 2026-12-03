@@ -2,6 +2,7 @@
 AI Service - FastAPI Server
 Exposes POST /analyze endpoint for the Node backend.
 """
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, File, UploadFile, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 import tempfile
@@ -9,14 +10,24 @@ import os
 import uvicorn
 
 from inference import predict_lung_sound
+from model import load_model_file
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Preload model into memory on startup so the first /analyze request is fast
+    load_model_file()
+    yield
+
 
 app = FastAPI(
     title="Auscura AI Service",
     description="Lung sound classification API",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan,
 )
 
-# Allow requests from Node backend (localhost)
+# Allow requests from Vercel frontend and local dev
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -25,6 +36,7 @@ app.add_middleware(
 )
 
 
+@app.get("/")
 @app.get("/health")
 def health_check():
     return {"status": "ok", "service": "Auscura AI Service"}
@@ -63,4 +75,6 @@ async def analyze_audio(file: UploadFile = File(...)):
 
 
 if __name__ == "__main__":
-    uvicorn.run("app:app", host="0.0.0.0", port=8000, reload=True)
+    port = int(os.environ.get("PORT", 8000))
+    reload_mode = os.environ.get("RELOAD", "false").lower() == "true"
+    uvicorn.run("app:app", host="0.0.0.0", port=port, reload=reload_mode)

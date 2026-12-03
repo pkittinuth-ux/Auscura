@@ -14,7 +14,9 @@ const positions = [
 
 const TOTAL_STEPS = 4;
 const RECORD_SECONDS = 5;
-const BACKEND_URL = `http://${window.location.hostname}:8888`;
+const ENV_BACKEND_URL = ((import.meta.env.VITE_BACKEND_URL as string | undefined) ?? "").trim().replace(/\/+$/, "");
+const BACKEND_URL = ENV_BACKEND_URL || `http://${window.location.hostname}:8888`;
+const IS_HTTPS_HOSTED = window.location.protocol === "https:" && !ENV_BACKEND_URL;
 
 const Recording = () => {
   const { step = "0" } = useParams();
@@ -498,7 +500,11 @@ const Recording = () => {
               {/* Backend status hint */}
               <div className="flex items-center gap-2 p-3 rounded-xl bg-muted/30 border border-border/50 text-xs text-muted-foreground">
                 <Wifi className="w-3.5 h-3.5 flex-shrink-0" />
-                <span>Backend: <span className="font-mono">{BACKEND_URL}</span></span>
+                {IS_HTTPS_HOSTED ? (
+                  <span>โหมดอัปโหลด .wav พร้อมใช้งานบนเว็บ (ESP32 ต้องเชื่อมต่อผ่าน Local Wi-Fi)</span>
+                ) : (
+                  <span>Backend: <span className="font-mono">{BACKEND_URL}</span></span>
+                )}
               </div>
             </div>
           ) : readyToStart ? (

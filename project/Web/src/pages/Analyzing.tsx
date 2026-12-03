@@ -5,7 +5,9 @@ import { Search, Loader2, CheckCircle, XCircle, AlertTriangle, RotateCcw } from 
 import { Button } from "@/components/ui/button";
 import {
   analyzeWav,
+  getAiServiceUrl,
   saveResults,
+  setAiServiceUrl,
   type StepResult,
 } from "@/lib/aiService";
 
@@ -88,31 +90,59 @@ async function splitWavIntoSegments(
 }
 
 // ── Error state component ──────────────────────────────────────────────────
-const ErrorState = ({ message, onRetry }: { message: string; onRetry: () => void }) => (
-  <div className="flex flex-col items-center justify-center py-16 animate-fade-up">
-    <div className="w-24 h-24 rounded-full bg-destructive/10 flex items-center justify-center mb-6">
-      <AlertTriangle className="w-12 h-12 text-destructive" />
+const ErrorState = ({ message, onRetry }: { message: string; onRetry: () => void }) => {
+  const [aiUrlInput, setAiUrlInput] = useState(() => getAiServiceUrl());
+
+  const handleSaveAndRetry = () => {
+    setAiServiceUrl(aiUrlInput);
+    onRetry();
+  };
+
+  return (
+    <div className="flex flex-col items-center justify-center py-16 animate-fade-up">
+      <div className="w-24 h-24 rounded-full bg-destructive/10 flex items-center justify-center mb-6">
+        <AlertTriangle className="w-12 h-12 text-destructive" />
+      </div>
+      <h1 className="text-3xl font-bold mb-3 text-foreground">วิเคราะห์ไม่สำเร็จ</h1>
+      <p className="text-muted-foreground text-center max-w-md mb-2">
+        ไม่สามารถเชื่อมต่อ AI Service ได้
+      </p>
+      <p className="text-sm text-destructive/80 bg-destructive/10 rounded-xl px-4 py-2 mb-6 max-w-md text-center font-mono">
+        {message}
+      </p>
+
+      <div className="w-full max-w-md bg-card rounded-2xl border border-border p-4 mb-6 space-y-2">
+        <label className="block text-xs font-medium text-muted-foreground">
+          URL ของ AI Service (เช่น https://xxx.onrender.com หรือ https://xxx.trycloudflare.com)
+        </label>
+        <div className="flex gap-2">
+          <input
+            type="url"
+            value={aiUrlInput}
+            onChange={(e) => setAiUrlInput(e.target.value)}
+            placeholder="https://your-ai-service.onrender.com"
+            className="flex-1 px-3 py-2 text-sm rounded-lg border border-input bg-background text-foreground font-mono"
+          />
+          <Button onClick={handleSaveAndRetry} size="sm">
+            บันทึกและลองใหม่
+          </Button>
+        </div>
+      </div>
+
+      <div className="flex gap-3">
+        <Button variant="outline" onClick={onRetry} className="gap-2">
+          <RotateCcw className="w-4 h-4" /> ลองใหม่
+        </Button>
+        <Button variant="ghost" onClick={() => window.history.back()}>
+          ย้อนกลับ
+        </Button>
+      </div>
+      <p className="mt-6 text-xs text-muted-foreground text-center max-w-md">
+        ตั้งค่า <span className="font-mono">VITE_AI_URL</span> ใน Vercel Environment Variables หรือระบุ URL ด้านบนเพื่อทดสอบได้ทันที
+      </p>
     </div>
-    <h1 className="text-3xl font-bold mb-3 text-foreground">วิเคราะห์ไม่สำเร็จ</h1>
-    <p className="text-muted-foreground text-center max-w-md mb-2">
-      ไม่สามารถเชื่อมต่อ AI Service ได้ (port 8000)
-    </p>
-    <p className="text-sm text-destructive/80 bg-destructive/10 rounded-xl px-4 py-2 mb-8 max-w-md text-center font-mono">
-      {message}
-    </p>
-    <div className="flex gap-3">
-      <Button variant="outline" onClick={onRetry} className="gap-2">
-        <RotateCcw className="w-4 h-4" /> ลองใหม่
-      </Button>
-      <Button variant="ghost" onClick={() => window.history.back()}>
-        ย้อนกลับ
-      </Button>
-    </div>
-    <p className="mt-6 text-xs text-muted-foreground">
-      กรุณาตรวจสอบว่า Python AI Service กำลังทำงานอยู่ที่ port 8000
-    </p>
-  </div>
-);
+  );
+};
 
 const Analyzing = () => {
   const navigate = useNavigate();
@@ -214,10 +244,19 @@ const Analyzing = () => {
           const msg = err instanceof Error ? err.message : String(err);
           console.error(`[AI Error] step ${step}: ${msg}`);
 
-          // If it looks like a network failure (AI not running), show error screen
-          if (msg.includes("fetch") || msg.includes("Failed to fetch") || msg.includes("NetworkError") || msg.includes("ERR_CONNECTION_REFUSED")) {
+          // If it looks like a network/config failure (AI not reachable or URL missing), show error screen
+          if (
+            msg.includes("fetch") ||
+            msg.includes("Failed to fetch") ||
+            msg.includes("NetworkError") ||
+            msg.includes("ERR_CONNECTION_REFUSED") ||
+            msg.includes("VITE_AI_URL") ||
+            msg.includes("ไม่สามารถเชื่อมต่อ") ||
+            msg.includes("timed out") ||
+            msg.includes("AbortError")
+          ) {
             if (!cancelled) {
-              setErrorMsg(`ไม่สามารถเชื่อมต่อได้: ${msg}`);
+              setErrorMsg(msg);
             }
             return;
           }

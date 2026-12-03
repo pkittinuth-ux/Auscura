@@ -1,8 +1,59 @@
 // ── AI Service API Layer ────────────────────────────────────────────────────
-// Uses dynamic hostname + Vite proxy fallback (/api/ai) so external devices on the network
-// can reach the AI service even if Windows Firewall blocks port 8000 directly.
-const PRIMARY_AI_URL = `http://${window.location.hostname}:8000`;
-const PROXY_AI_URL   = `/api/ai`;
+// Supports:
+//   1. Runtime override via localStorage ('auscura_ai_url')
+//   2. Build-time env var VITE_AI_URL (for Vercel → external Python AI service)
+//   3. Local dev fallback: http://<hostname>:8000 + Vite proxy /api/ai
+const AI_URL_STORAGE_KEY = 'auscura_ai_url';
+const ENV_AI_URL = ((import.meta.env.VITE_AI_URL as string | undefined) ?? '').trim().replace(/\/+$/, '');
+
+function normalizeBaseUrl(raw?: string | null): string {
+  return (raw ?? '').trim().replace(/\/+$/, '');
+}
+
+function isLocalHttpOrigin(): boolean {
+  return (
+    window.location.protocol === 'http:' ||
+    window.location.hostname === 'localhost' ||
+    window.location.hostname === '127.0.0.1'
+  );
+}
+
+export function getAiServiceUrl(): string {
+  const stored = normalizeBaseUrl(localStorage.getItem(AI_URL_STORAGE_KEY));
+  if (stored) return stored;
+  if (ENV_AI_URL) return ENV_AI_URL;
+  if (isLocalHttpOrigin()) return `http://${window.location.hostname}:8000`;
+  return '';
+}
+
+export function setAiServiceUrl(url: string): void {
+  const clean = normalizeBaseUrl(url);
+  if (clean) {
+    localStorage.setItem(AI_URL_STORAGE_KEY, clean);
+  } else {
+    localStorage.removeItem(AI_URL_STORAGE_KEY);
+  }
+}
+
+function getAiTargets(): string[] {
+  const targets: string[] = [];
+  const add = (u: string) => {
+    const clean = normalizeBaseUrl(u);
+    if (clean && !targets.includes(clean)) targets.push(clean);
+  };
+
+  add(localStorage.getItem(AI_URL_STORAGE_KEY));
+  add(ENV_AI_URL);
+
+  if (isLocalHttpOrigin()) {
+    add(`http://${window.location.hostname}:8000`);
+    add('/api/ai');
+  } else if (targets.length === 0) {
+    add('/api/ai');
+  }
+
+  return targets;
+}
 
 export interface AIPrediction {
   label: string;
@@ -22,17 +73,15 @@ export interface AIPrediction {
 
 /**
  * Send a WAV File (or Blob) to the Python AI service /analyze endpoint.
- * Automatically tries direct port 8000 first, then falls back to Vite proxy /api/ai/analyze.
+ * Tries configured VITE_AI_URL / runtime override first, then local fallback when on HTTP.
  */
 export async function analyzeWav(file: File | Blob, filename = 'audio.wav'): Promise<AIPrediction> {
-  const targets = [
-    `${PRIMARY_AI_URL}/analyze`,
-    `${PROXY_AI_URL}/analyze`
-  ];
+  const targets = getAiTargets();
 
   let lastError: Error | null = null;
 
-  for (const target of targets) {
+  for (const base of targets) {
+    const target = `${base}/analyze`;
     try {
       console.log(`[AI Service] Attempting analysis via: ${target}`);
       const form = new FormData();
@@ -41,8 +90,14 @@ export async function analyzeWav(file: File | Blob, filename = 'audio.wav'): Pro
       const res = await fetch(target, {
         method: 'POST',
         body: form,
-        signal: AbortSignal.timeout(15000), // 15s timeout
+        signal: AbortSignal.timeout(45000), // 45s timeout for cloud cold starts
       });
+
+      const contentType = res.headers.get('content-type') ?? '';
+      if (contentType.includes('text/html')) {
+        lastError = new Error('ยังไม่ได้ตั้งค่า AI Service URL (VITE_AI_URL)');
+        continue;
+      }
 
       if (res.ok) {
         return (await res.json()) as AIPrediction;
@@ -56,18 +111,17 @@ export async function analyzeWav(file: File | Blob, filename = 'audio.wav'): Pro
     }
   }
 
-  throw lastError || new Error("ไม่สามารถเชื่อมต่อ AI Service ได้ กรุณาตรวจสอบว่า app.py (port 8000) ทำงานอยู่และปลดล็อก Windows Firewall");
+  throw lastError || new Error("ไม่สามารถเชื่อมต่อ AI Service ได้ กรุณาตรวจสอบ URL ของ Python AI Service");
 }
 
 export async function healthCheck(): Promise<boolean> {
-  const targets = [
-    `${PRIMARY_AI_URL}/health`,
-    `${PROXY_AI_URL}/health`
-  ];
-  for (const target of targets) {
+  const targets = getAiTargets();
+  for (const base of targets) {
+    const target = `${base}/health`;
     try {
-      const res = await fetch(target, { signal: AbortSignal.timeout(3000) });
-      if (res.ok) return true;
+      const res = await fetch(target, { signal: AbortSignal.timeout(5000) });
+      const contentType = res.headers.get('content-type') ?? '';
+      if (res.ok && !contentType.includes('text/html')) return true;
     } catch {
       // try next fallback target
     }

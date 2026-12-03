@@ -1,0 +1,10 @@
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+python-multipart>=0.0.9
+librosa>=0.11.0
+soundfile>=0.12.1
+scipy>=1.14.0
+scikit-learn==1.8.0
+numpy>=2.0.0
+pandas>=2.2.0
+joblib>=1.4.0
