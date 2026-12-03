@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Auscura — Lung Sound Recorder</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:      #080c18;
+      --surface: #0f1623;
+      --card:    #141c2e;
+      --card2:   #1a2338;
+      --border:  #1e2d45;
+      --accent:  #3b82f6;
+      --accent2: #6366f1;
+      --green:   #22c55e;
+      --red:     #ef4444;
+      --text:    #e2e8f0;
+      --muted:   #64748b;
+      --radius:  16px;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      overflow-x: hidden;
+    }
+
+    /* ─────────────────── SHARED HEADER ─────────────────── */
+    .top-bar {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 20px 32px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(8,12,24,.85);
+      backdrop-filter: blur(12px);
+      position: sticky; top: 0; z-index: 10;
+    }
+    .brand {
+      display: flex; align-items: center; gap: 10px;
+    }
+    .brand-dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: var(--accent); box-shadow: 0 0 10px var(--accent);
+    }
+    .brand-name {
+      font-size: 15px; font-weight: 700; letter-spacing: .06em;
+      color: #93c5fd; text-transform: uppercase;
+    }
+    #ws-badge {
+      font-size: 11px; font-weight: 600; letter-spacing: .05em;
+      padding: 4px 12px; border-radius: 20px;
+      background: #1e293b; color: var(--muted);
+      text-transform: uppercase; transition: background .3s, color .3s;
+    }
+    #ws-badge.ok { background: #14532d; color: #86efac; }
+
+    /* ─────────────────── SCREEN WRAPPER ─────────────────── */
+    .screen {
+      width: 100%; flex: 1;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+    }
+    .screen.active { display: flex; }
+
+    /* ─────────────────── START SCREEN ─────────────────── */
+    #screen-start {
+      padding: 60px 24px 80px;
+      gap: 0;
+    }
+
+    .start-hero {
+      text-align: center;
+      margin-bottom: 56px;
+    }
+    .start-hero h1 {
+      font-size: clamp(32px, 5vw, 52px);
+      font-weight: 800; letter-spacing: -.03em;
+      line-height: 1.1;
+    }
+    .start-hero h1 span {
+      background: linear-gradient(135deg, #60a5fa, #818cf8);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .start-hero p {
+      margin-top: 14px; color: var(--muted); font-size: 16px; line-height: 1.6;
+      max-width: 480px; margin-left: auto; margin-right: auto;
+    }
+
+    /* Connection notice */
+    #start-conn-notice {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: rgba(239,68,68,.08); border: 1px solid rgba(239,68,68,.25);
+      color: #fca5a5; font-size: 13px; font-weight: 500;
+      padding: 8px 16px; border-radius: 40px; margin-top: 20px;
+      transition: opacity .4s;
+    }
+    #start-conn-notice.hidden { opacity: 0; pointer-events: none; }
+    #start-conn-notice .dot-warn {
+      width: 7px; height: 7px; border-radius: 50%; background: var(--red);
+      animation: blink 1s infinite;
+    }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+    /* Position cards grid */
+    .pos-grid-start {
+      width: 100%; max-width: 760px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+    @media (max-width: 560px) { .pos-grid-start { grid-template-columns: 1fr; } }
+
+    .start-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px 24px 24px;
+      display: flex; flex-direction: column; gap: 18px;
+      position: relative; overflow: hidden;
+      transition: border-color .25s, box-shadow .25s, transform .2s;
+      cursor: default;
+    }
+    .start-card::before {
+      content: '';
+      position: absolute; top: 0; left: 0; right: 0; height: 3px;
+      background: var(--border);
+      transition: background .3s;
+    }
+    .start-card.ready { border-color: rgba(59,130,246,.4); box-shadow: 0 0 28px rgba(59,130,246,.1); }
+    .start-card.ready::before { background: linear-gradient(90deg, var(--accent), var(--accent2)); }
+    .start-card.done-card { border-color: rgba(34,197,94,.35); }
+    .start-card.done-card::before { background: var(--green); }
+
+    .start-card-top {
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .pos-num {
+      width: 36px; height: 36px; border-radius: 50%;
+      background: var(--border);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 14px; font-weight: 700; color: var(--muted);
+      transition: background .3s, color .3s;
+    }
+    .start-card.ready .pos-num { background: rgba(59,130,246,.2); color: #93c5fd; }
+    .start-card.done-card .pos-num { background: rgba(34,197,94,.2); color: var(--green); }
+
+    .pos-status-pill {
+      font-size: 11px; font-weight: 600; letter-spacing: .05em;
+      text-transform: uppercase; padding: 3px 10px; border-radius: 20px;
+      background: var(--border); color: var(--muted);
+      transition: background .3s, color .3s;
+    }
+    .start-card.ready .pos-status-pill { background: rgba(59,130,246,.15); color: #93c5fd; }
+    .start-card.done-card .pos-status-pill { background: rgba(34,197,94,.15); color: #86efac; }
+
+    .pos-label-name { font-size: 17px; font-weight: 700; color: var(--text); }
+    .pos-label-area { font-size: 13px; color: var(--muted); margin-top: 3px; }
+
+    /* The big Start button inside each card */
+    .btn-start-pos {
+      width: 100%; padding: 14px;
+      font-family: inherit; font-size: 15px; font-weight: 700;
+      border: none; border-radius: 12px;
+      cursor: pointer; letter-spacing: .02em;
+      transition: opacity .2s, transform .15s, box-shadow .2s;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      color: #fff;
+      box-shadow: 0 4px 18px rgba(59,130,246,.3);
+    }
+    .btn-start-pos:hover:not(:disabled) {
+      opacity: .9; transform: translateY(-2px);
+      box-shadow: 0 8px 28px rgba(59,130,246,.45);
+    }
+    .btn-start-pos:active:not(:disabled) { transform: translateY(0); }
+    .btn-start-pos:disabled {
+      opacity: .35; cursor: not-allowed; transform: none;
+      box-shadow: none;
+    }
+    .btn-start-pos.done-btn {
+      background: rgba(34,197,94,.1);
+      color: var(--green);
+      border: 1px solid rgba(34,197,94,.25);
+      box-shadow: none;
+    }
+
+    /* ─────────────────── RECORDING SCREEN ─────────────────── */
+    #screen-rec {
+      padding: 48px 24px 80px;
+      gap: 28px;
+    }
+
+    .rec-header { text-align: center; }
+    .rec-pos-label {
+      display: inline-block;
+      background: rgba(59,130,246,.1); border: 1px solid rgba(59,130,246,.25);
+      color: #93c5fd; font-size: 12px; font-weight: 700;
+      letter-spacing: .1em; text-transform: uppercase;
+      padding: 5px 16px; border-radius: 40px; margin-bottom: 16px;
+    }
+    .rec-header h2 {
+      font-size: clamp(22px, 4vw, 34px); font-weight: 800; letter-spacing: -.02em;
+    }
+    .rec-header h2 span {
+      background: linear-gradient(135deg, #60a5fa, #818cf8);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .rec-area-label { color: var(--muted); font-size: 14px; margin-top: 6px; }
+
+    /* Status bar */
+    #status-bar {
+      width: 100%; max-width: 560px;
+      display: flex; align-items: center; gap: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 20px;
+      transition: border-color .3s;
+    }
+    #status-bar.recording { border-color: var(--accent); }
+    #status-bar.done      { border-color: #166534; }
+    #status-bar.error     { border-color: var(--red); }
+
+    .status-dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: var(--muted); flex-shrink: 0;
+      transition: background .3s, box-shadow .3s;
+    }
+    .status-dot.on    { background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .status-dot.pulse { background: var(--accent); box-shadow: 0 0 10px var(--accent); animation: pulse 1s infinite; }
+    .status-dot.err   { background: var(--red); }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+    #status-text { font-size: 14px; font-weight: 500; flex: 1; }
+
+    /* Big waveform / idle circle */
+    .rec-visual {
+      width: 160px; height: 160px; border-radius: 50%;
+      border: 2px solid var(--border);
+      display: flex; align-items: center; justify-content: center;
+      position: relative;
+      transition: border-color .4s;
+    }
+    .rec-visual.active {
+      border-color: var(--accent);
+      box-shadow: 0 0 40px rgba(59,130,246,.25);
+      animation: ring-pulse 1.8s ease-in-out infinite;
+    }
+    .rec-visual.done-vis { border-color: var(--green); box-shadow: 0 0 32px rgba(34,197,94,.2); }
+
+    @keyframes ring-pulse {
+      0%,100% { box-shadow: 0 0 30px rgba(59,130,246,.2); }
+      50%      { box-shadow: 0 0 60px rgba(59,130,246,.45); }
+    }
+
+    .rec-icon { font-size: 52px; line-height: 1; user-select: none; }
+
+    /* Progress */
+    .rec-progress-wrap { width: 100%; max-width: 560px; }
+    .rec-progress-bar {
+      height: 6px; border-radius: 3px;
+      background: var(--border); overflow: hidden;
+    }
+    .rec-progress-fill {
+      height: 100%; width: 0%; border-radius: 3px;
+      background: linear-gradient(90deg, var(--accent), var(--accent2));
+      transition: width .3s linear;
+    }
+    .rec-timer { font-size: 13px; color: var(--muted); text-align: right; margin-top: 6px; }
+
+    /* Action buttons row */
+    .rec-actions {
+      width: 100%; max-width: 560px;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .btn-rec-start {
+      width: 100%; padding: 18px;
+      font-family: inherit; font-size: 16px; font-weight: 700;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      color: #fff; border: none; border-radius: var(--radius);
+      cursor: pointer; letter-spacing: .02em;
+      box-shadow: 0 4px 28px rgba(59,130,246,.4);
+      transition: opacity .2s, transform .15s, box-shadow .2s;
+    }
+    .btn-rec-start:hover:not(:disabled) {
+      opacity: .9; transform: translateY(-2px);
+      box-shadow: 0 8px 36px rgba(59,130,246,.55);
+    }
+    .btn-rec-start:active:not(:disabled) { transform: translateY(0); }
+    .btn-rec-start:disabled { opacity: .35; cursor: not-allowed; transform: none; box-shadow: none; }
+
+    .btn-back {
+      width: 100%; padding: 13px;
+      font-family: inherit; font-size: 14px; font-weight: 600;
+      background: transparent;
+      color: var(--muted); border: 1px solid var(--border); border-radius: var(--radius);
+      cursor: pointer; transition: color .2s, border-color .2s;
+    }
+    .btn-back:hover { color: var(--text); border-color: var(--accent); }
+
+    /* Result panel */
+    #result-panel {
+      width: 100%; max-width: 560px;
+      background: var(--card);
+      border: 1px solid #166534;
+      border-radius: var(--radius);
+      padding: 24px;
+      display: none;
+    }
+    #result-panel h3 { font-size: 16px; font-weight: 600; margin-bottom: 16px; color: var(--green); }
+    .audio-row { margin-bottom: 16px; }
+    .audio-label { font-size: 12px; color: var(--muted); margin-bottom: 6px; font-weight: 500; text-transform: uppercase; letter-spacing: .05em; }
+    audio { width: 100%; border-radius: 8px; }
+
+    /* ─────────────────── Footer ─────────────────── */
+    footer { color: var(--muted); font-size: 12px; padding: 24px; text-align: center; }
+  </style>
+</head>
+<body>
+
+<!-- Top bar -->
+<div class="top-bar">
+  <div class="brand">
+    <div class="brand-dot"></div>
+    <span class="brand-name">Auscura</span>
+  </div>
+  <span id="ws-badge">WS</span>
+</div>
+
+<!-- ══════════════ START SCREEN ══════════════ -->
+<div class="screen active" id="screen-start">
+
+  <div class="start-hero">
+    <h1>Lung Sound<br><span>Recorder</span></h1>
+    <p>Place the stethoscope at a position and press its Start button to begin recording.</p>
+    <div id="start-conn-notice">
+      <div class="dot-warn"></div>
+      Connecting to backend…
+    </div>
+  </div>
+
+  <div class="pos-grid-start">
+
+    <div class="start-card ready" id="scard-0">
+      <div class="start-card-top">
+        <div class="pos-num">1</div>
+        <span class="pos-status-pill" id="spill-0">Ready</span>
+      </div>
+      <div>
+        <div class="pos-label-name">Right Upper Lobe</div>
+        <div class="pos-label-area">RUL — Upper right chest</div>
+      </div>
+      <button class="btn-start-pos" id="sbtn-0" disabled>▶ Start Position 1</button>
+    </div>
+
+    <div class="start-card ready" id="scard-1">
+      <div class="start-card-top">
+        <div class="pos-num">2</div>
+        <span class="pos-status-pill" id="spill-1">Ready</span>
+      </div>
+      <div>
+        <div class="pos-label-name">Left Upper Lobe</div>
+        <div class="pos-label-area">LUL — Upper left chest</div>
+      </div>
+      <button class="btn-start-pos" id="sbtn-1" disabled>▶ Start Position 2</button>
+    </div>
+
+    <div class="start-card ready" id="scard-2">
+      <div class="start-card-top">
+        <div class="pos-num">3</div>
+        <span class="pos-status-pill" id="spill-2">Ready</span>
+      </div>
+      <div>
+        <div class="pos-label-name">Right Middle Lobe</div>
+        <div class="pos-label-area">RML — Middle right chest</div>
+      </div>
+      <button class="btn-start-pos" id="sbtn-2" disabled>▶ Start Position 3</button>
+    </div>
+
+    <div class="start-card ready" id="scard-3">
+      <div class="start-card-top">
+        <div class="pos-num">4</div>
+        <span class="pos-status-pill" id="spill-3">Ready</span>
+      </div>
+      <div>
+        <div class="pos-label-name">Left Lower Lobe</div>
+        <div class="pos-label-area">LLL — Lower left chest</div>
+      </div>
+      <button class="btn-start-pos" id="sbtn-3" disabled>▶ Start Position 4</button>
+    </div>
+
+  </div>
+</div>
+
+<!-- ══════════════ RECORDING SCREEN ══════════════ -->
+<div class="screen" id="screen-rec">
+
+  <div class="rec-header">
+    <div class="rec-pos-label" id="rec-pos-label">Position 1 of 4</div>
+    <h2 id="rec-pos-name">Right Upper <span>Lobe</span></h2>
+    <div class="rec-area-label" id="rec-pos-area">RUL — Upper right chest</div>
+  </div>
+
+  <div id="status-bar">
+    <div class="status-dot" id="status-dot"></div>
+    <span id="status-text">Ready to record</span>
+  </div>
+
+  <div class="rec-visual" id="rec-visual">
+    <div class="rec-icon" id="rec-icon">🫁</div>
+  </div>
+
+  <div class="rec-progress-wrap">
+    <div class="rec-progress-bar">
+      <div class="rec-progress-fill" id="rec-fill"></div>
+    </div>
+    <div class="rec-timer" id="rec-timer"></div>
+  </div>
+
+  <div class="rec-actions">
+    <button class="btn-rec-start" id="btn-rec-start">▶ Start Recording</button>
+    <button class="btn-back" id="btn-back">← Back to positions</button>
+  </div>
+
+  <div id="result-panel">
+    <h3>✓ Recording Saved</h3>
+    <div class="audio-row">
+      <div class="audio-label">Raw Recording</div>
+      <audio id="audio-raw" controls src=""></audio>
+    </div>
+    <div class="audio-row">
+      <div class="audio-label">Filtered (Bandpass 500–2500 Hz)</div>
+      <audio id="audio-clean" controls src=""></audio>
+    </div>
+  </div>
+
+</div>
+
+<footer>Auscura · ESP32-S3 WebSocket Audio Recorder</footer>
+
+<script>
+  // ── Config ────────────────────────────────────────────────────────────────
+  const WS_URL   = `ws://${location.hostname}:8888/?client=browser`;
+  const API_BASE = `http://${location.hostname}:8888`;
+  const NUM_POS  = 4;
+  const REC_SECS = 5;
+
+  const POSITIONS = [
+    { name: 'Right Upper Lobe', nameHtml: 'Right Upper <span>Lobe</span>', area: 'RUL — Upper right chest' },
+    { name: 'Left Upper Lobe',  nameHtml: 'Left Upper <span>Lobe</span>',  area: 'LUL — Upper left chest' },
+    { name: 'Right Middle Lobe',nameHtml: 'Right Middle <span>Lobe</span>',area: 'RML — Middle right chest' },
+    { name: 'Left Lower Lobe',  nameHtml: 'Left Lower <span>Lobe</span>',  area: 'LLL — Lower left chest' },
+  ];
+
+  // ── State ─────────────────────────────────────────────────────────────────
+  let ws           = null;
+  let wsReady      = false;
+  let activePos    = -1;   // which position is on the recording screen
+  let isRecording  = false;
+  let timerIv      = null;
+  let timerStart   = 0;
+  const done       = [false, false, false, false];
+
+  // ── DOM ───────────────────────────────────────────────────────────────────
+  const $ = id => document.getElementById(id);
+  const wsBadge     = $('ws-badge');
+  const connNotice  = $('start-conn-notice');
+  const screenStart = $('screen-start');
+  const screenRec   = $('screen-rec');
+  const statusBar   = $('status-bar');
+  const statusDot   = $('status-dot');
+  const statusText  = $('status-text');
+  const recVisual   = $('rec-visual');
+  const recIcon     = $('rec-icon');
+  const recFill     = $('rec-fill');
+  const recTimer    = $('rec-timer');
+  const btnRecStart = $('btn-rec-start');
+  const btnBack     = $('btn-back');
+  const resultPanel = $('result-panel');
+
+  // ── Helpers ───────────────────────────────────────────────────────────────
+  function setStatus(text, state) {
+    statusText.textContent = text;
+    statusBar.className    = state || '';
+    statusDot.className    = 'status-dot ' +
+      (state === 'done' ? 'on' : state === 'recording' ? 'pulse' : state === 'error' ? 'err' : '');
+  }
+
+  function showScreen(name) {
+    screenStart.classList.toggle('active', name === 'start');
+    screenRec.classList.toggle('active',   name === 'rec');
+  }
+
+  // ── Start screen card updates ─────────────────────────────────────────────
+  function refreshStartCards() {
+    for (let i = 0; i < NUM_POS; i++) {
+      const card = $('scard-' + i);
+      const pill = $('spill-' + i);
+      const btn  = $('sbtn-'  + i);
+      if (done[i]) {
+        card.className = 'start-card done-card';
+        pill.textContent = 'Done ✓';
+        btn.textContent  = '✓ Done';
+        btn.className    = 'btn-start-pos done-btn';
+        btn.disabled     = false;
+      } else {
+        card.className = 'start-card ready';
+        pill.textContent = 'Ready';
+        btn.textContent  = `▶ Start Position ${i + 1}`;
+        btn.className    = 'btn-start-pos';
+        btn.disabled     = !wsReady;
+      }
+    }
+  }
+
+  // ── Navigate to recording screen for a position ───────────────────────────
+  function openRecScreen(idx) {
+    activePos = idx;
+    isRecording = false;
+    const pos = POSITIONS[idx];
+
+    $('rec-pos-label').textContent = `Position ${idx + 1} of ${NUM_POS}`;
+    $('rec-pos-name').innerHTML    = pos.nameHtml;
+    $('rec-pos-area').textContent  = pos.area;
+
+    recFill.style.width  = '0%';
+    recTimer.textContent = '';
+    recVisual.className  = 'rec-visual';
+    recIcon.textContent  = done[idx] ? '✓' : '🫁';
+    resultPanel.style.display = 'none';
+
+    if (done[idx]) {
+      setStatus('Already recorded — you can re-record', 'done');
+      btnRecStart.textContent = '🔄 Re-record';
+      btnRecStart.disabled    = false;
+    } else {
+      setStatus('Ready — press Start Recording', '');
+      btnRecStart.textContent = '▶ Start Recording';
+      btnRecStart.disabled    = false;
+    }
+
+    clearInterval(timerIv);
+    showScreen('rec');
+  }
+
+  // ── Recording timer ───────────────────────────────────────────────────────
+  function startTimer() {
+    timerStart = Date.now();
+    clearInterval(timerIv);
+    timerIv = setInterval(() => {
+      const elapsed = (Date.now() - timerStart) / 1000;
+      const pct     = Math.min((elapsed / REC_SECS) * 100, 100);
+      recFill.style.width  = pct + '%';
+      recTimer.textContent = `${elapsed.toFixed(1)} / ${REC_SECS} s`;
+      if (elapsed >= REC_SECS) clearInterval(timerIv);
+    }, 100);
+  }
+
+  function stopTimer() {
+    clearInterval(timerIv);
+    recFill.style.width  = '100%';
+    recTimer.textContent = `${REC_SECS} / ${REC_SECS} s`;
+  }
+
+  // ── WebSocket ─────────────────────────────────────────────────────────────
+  function connectWS() {
+    ws = new WebSocket(WS_URL);
+
+    ws.onopen = () => {
+      wsReady = true;
+      wsBadge.textContent = 'WS ✓';
+      wsBadge.className   = 'ok';
+      connNotice.classList.add('hidden');
+      refreshStartCards();
+    };
+
+    ws.onclose = () => {
+      wsReady = false;
+      wsBadge.textContent = 'WS';
+      wsBadge.className   = '';
+      connNotice.classList.remove('hidden');
+      connNotice.innerHTML = '<div class="dot-warn"></div>Disconnected — retrying…';
+      refreshStartCards();
+      setTimeout(connectWS, 3000);
+    };
+
+    ws.onerror = () => {};
+
+    ws.onmessage = (event) => {
+      const raw = event.data;
+
+      // JSON payload (file saved)
+      if (raw.startsWith('{')) {
+        try {
+          const payload = JSON.parse(raw);
+          if (payload.status === 'saved') handleSaved(payload);
+        } catch (_) {}
+        return;
+      }
+
+      const msg = raw.trim();
+      console.log('[WS ←]', msg);
+
+      if (msg === 'recording_started') {
+        if (activePos >= 0 && isRecording) {
+          recVisual.className = 'rec-visual active';
+          recIcon.textContent = '🎙';
+          setStatus(`Recording position ${activePos + 1}…`, 'recording');
+          startTimer();
+        }
+      }
+
+      // ESP32 is ready and waiting — send start_pos to begin recording
+      if (msg.startsWith('ready_pos:')) {
+        if (activePos >= 0 && isRecording) {
+          console.log('[WS] ESP32 ready, sending start_pos...');
+          fetch(`${API_BASE}/start_pos`)
+            .then(r => r.json())
+            .then(() => setStatus('ESP32 recording…', ''))
+            .catch(() => console.error('Failed to send start_pos'));
+        }
+      }
+
+      if (msg === 'segment_done') {
+        if (activePos >= 0) {
+          stopTimer();
+          done[activePos] = true;
+          recVisual.className = 'rec-visual done-vis';
+          recIcon.textContent = '✓';
+          setStatus('Segment done — waiting for file…', 'done');
+          btnRecStart.disabled = true;
+          isRecording = false;
+        }
+      }
+    };
+  }
+
+  function handleSaved(payload) {
+    if (activePos < 0) return;
+    pollReady(() => {
+      const ts = Date.now();
+      $('audio-raw').src   = `${API_BASE}/recording.wav?t=${ts}`;
+      $('audio-clean').src = `${API_BASE}/clean_recording.wav?t=${ts}`;
+      resultPanel.style.display = 'block';
+      setStatus('Recording saved ✓', 'done');
+      btnRecStart.textContent = '🔄 Re-record';
+      btnRecStart.disabled    = false;
+      refreshStartCards();
+    });
+  }
+
+  function pollReady(cb, tries = 0) {
+    if (tries > 30) return;
+    fetch(`${API_BASE}/ready`)
+      .then(r => r.json())
+      .then(d => { if (d.ready) cb(); else setTimeout(() => pollReady(cb, tries + 1), 1000); })
+      .catch(() => setTimeout(() => pollReady(cb, tries + 1), 2000));
+  }
+
+  // ── Button: Start Recording (on rec screen) ───────────────────────────────
+  btnRecStart.addEventListener('click', () => {
+    if (activePos < 0) return;
+    isRecording = true;
+    btnRecStart.disabled    = true;
+    btnRecStart.textContent = '⏳ Sending…';
+    setStatus('Starting…', '');
+
+    // Tell backend to send 'start' to ESP32
+    fetch(`${API_BASE}/start`)
+      .then(r => r.json())
+      .then(() => {
+        setStatus('Waiting for ESP32 to start…', '');
+        btnRecStart.textContent = '🎙 Recording…';
+      })
+      .catch(() => {
+        setStatus('Failed to reach backend', 'error');
+        btnRecStart.disabled    = false;
+        btnRecStart.textContent = '▶ Start Recording';
+        isRecording = false;
+      });
+  });
+
+  // ── Button: Back to start screen ─────────────────────────────────────────
+  btnBack.addEventListener('click', () => {
+    if (isRecording) return; // don't allow back while recording
+    clearInterval(timerIv);
+    activePos = -1;
+    refreshStartCards();
+    showScreen('start');
+  });
+
+  // ── Start-screen position buttons ─────────────────────────────────────────
+  for (let i = 0; i < NUM_POS; i++) {
+    $('sbtn-' + i).addEventListener('click', () => {
+      openRecScreen(i);
+    });
+  }
+
+  // ── Boot ──────────────────────────────────────────────────────────────────
+  refreshStartCards();
+  connectWS();
+</script>
+</body>
+</html>

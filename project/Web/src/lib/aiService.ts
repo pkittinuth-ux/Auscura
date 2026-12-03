@@ -1,11 +1,15 @@
 // ── AI Service API Layer ────────────────────────────────────────────────────
-const AI_URL = 'http://127.0.0.1:8000';
+// Uses dynamic hostname + Vite proxy fallback (/api/ai) so external devices on the network
+// can reach the AI service even if Windows Firewall blocks port 8000 directly.
+const PRIMARY_AI_URL = `http://${window.location.hostname}:8000`;
+const PROXY_AI_URL   = `/api/ai`;
 
 export interface AIPrediction {
   label: string;
   type: string;
   severity: 'Good' | 'Warning' | 'Bad';
   result_message: string;
+  recommendation: string;
   clinical_note: string;
   description: string;
   confidence: number;
@@ -18,31 +22,57 @@ export interface AIPrediction {
 
 /**
  * Send a WAV File (or Blob) to the Python AI service /analyze endpoint.
+ * Automatically tries direct port 8000 first, then falls back to Vite proxy /api/ai/analyze.
  */
 export async function analyzeWav(file: File | Blob, filename = 'audio.wav'): Promise<AIPrediction> {
-  const form = new FormData();
-  form.append('file', file, filename);
+  const targets = [
+    `${PRIMARY_AI_URL}/analyze`,
+    `${PROXY_AI_URL}/analyze`
+  ];
 
-  const res = await fetch(`${AI_URL}/analyze`, {
-    method: 'POST',
-    body: form,
-  });
+  let lastError: Error | null = null;
 
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: res.statusText }));
-    throw new Error(err.detail || `HTTP ${res.status}`);
+  for (const target of targets) {
+    try {
+      console.log(`[AI Service] Attempting analysis via: ${target}`);
+      const form = new FormData();
+      form.append('file', file, filename);
+
+      const res = await fetch(target, {
+        method: 'POST',
+        body: form,
+        signal: AbortSignal.timeout(15000), // 15s timeout
+      });
+
+      if (res.ok) {
+        return (await res.json()) as AIPrediction;
+      }
+      const err = await res.json().catch(() => ({ detail: res.statusText }));
+      lastError = new Error(err.detail || `HTTP ${res.status}`);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      console.warn(`[AI Service] Connection to ${target} failed (${msg}). Trying next target...`);
+      lastError = e instanceof Error ? e : new Error(msg);
+    }
   }
 
-  return res.json() as Promise<AIPrediction>;
+  throw lastError || new Error("ไม่สามารถเชื่อมต่อ AI Service ได้ กรุณาตรวจสอบว่า app.py (port 8000) ทำงานอยู่และปลดล็อก Windows Firewall");
 }
 
 export async function healthCheck(): Promise<boolean> {
-  try {
-    const res = await fetch(`${AI_URL}/health`, { signal: AbortSignal.timeout(4000) });
-    return res.ok;
-  } catch {
-    return false;
+  const targets = [
+    `${PRIMARY_AI_URL}/health`,
+    `${PROXY_AI_URL}/health`
+  ];
+  for (const target of targets) {
+    try {
+      const res = await fetch(target, { signal: AbortSignal.timeout(3000) });
+      if (res.ok) return true;
+    } catch {
+      // try next fallback target
+    }
   }
+  return false;
 }
 
 // ── Session store (in-memory) ──────────────────────────────────────────────
@@ -56,15 +86,168 @@ export interface StepResult {
 
 const SESSION_KEY = 'auscura_session';
 
+// ── File naming counters (persist across page reloads) ─────────────────────
+const RAW_COUNTER_KEY     = 'asc_raw_counter';
+const CLEANED_COUNTER_KEY = 'asc_cleaned_counter';
+
+/** Format a number as a zero-padded 4-digit string (0001 … 9999). */
+function pad4(n: number): string {
+  return String(Math.max(1, Math.min(9999, n))).padStart(4, '0');
+}
+
+/** Read next counter value, increment it in localStorage, and return the formatted string. */
+function nextCounter(key: string): string {
+  const current = parseInt(localStorage.getItem(key) ?? '0', 10);
+  const next = (current >= 9999) ? 1 : current + 1; // wrap back to 0001 after 9999
+  localStorage.setItem(key, String(next));
+  return pad4(next);
+}
+
+/**
+ * Trigger a browser download of `blob` as `filename`.
+ * The file will be saved to the user's default Downloads folder
+ * (or wherever the browser is configured to save files).
+ */
+function downloadBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  // Revoke after a short delay to allow the download to start
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+/**
+ * Boost the volume of a WAV blob to 300% (gain = 3.0) using the Web Audio API.
+ * Decodes the audio, applies a GainNode, renders offline, and returns a new WAV Blob.
+ * Falls back to the original blob if the AudioContext is unavailable.
+ */
+export async function boostVolume(blob: Blob, gainValue = 5.0): Promise<Blob> {
+  try {
+    const arrayBuffer = await blob.arrayBuffer();
+    // Decode with a temporary AudioContext to get sample-rate / channel info
+    const tmpCtx = new AudioContext();
+    const decoded = await tmpCtx.decodeAudioData(arrayBuffer.slice(0));
+    await tmpCtx.close();
+
+    // Render offline at the original sample-rate / length
+    const offlineCtx = new OfflineAudioContext(
+      decoded.numberOfChannels,
+      decoded.length,
+      decoded.sampleRate
+    );
+
+    const source = offlineCtx.createBufferSource();
+    source.buffer = decoded;
+
+    const gain = offlineCtx.createGain();
+    gain.gain.value = gainValue;
+
+    source.connect(gain);
+    gain.connect(offlineCtx.destination);
+    source.start(0);
+
+    const rendered = await offlineCtx.startRendering();
+
+    // Encode AudioBuffer → WAV Blob
+    return audioBufferToWavBlob(rendered);
+  } catch (err) {
+    console.error('[boostVolume] Failed to boost audio — using original:', err);
+    return blob;
+  }
+}
+
+/** Encode an AudioBuffer as a PCM WAV Blob (16-bit, interleaved). */
+function audioBufferToWavBlob(buffer: AudioBuffer): Blob {
+  const numChannels = buffer.numberOfChannels;
+  const sampleRate  = buffer.sampleRate;
+  const numSamples  = buffer.length;
+  const bytesPerSample = 2; // 16-bit
+  const dataLength  = numSamples * numChannels * bytesPerSample;
+  const wavBuffer   = new ArrayBuffer(44 + dataLength);
+  const view        = new DataView(wavBuffer);
+
+  // RIFF header
+  writeStr(view, 0, 'RIFF');
+  view.setUint32(4, 36 + dataLength, true);
+  writeStr(view, 8, 'WAVE');
+  writeStr(view, 12, 'fmt ');
+  view.setUint32(16, 16, true);                          // chunk size
+  view.setUint16(20, 1, true);                           // PCM
+  view.setUint16(22, numChannels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * numChannels * bytesPerSample, true); // byte rate
+  view.setUint16(32, numChannels * bytesPerSample, true); // block align
+  view.setUint16(34, 16, true);                          // bits per sample
+  writeStr(view, 36, 'data');
+  view.setUint32(40, dataLength, true);
+
+  // Interleave samples from all channels
+  const channels = Array.from({ length: numChannels }, (_, c) => buffer.getChannelData(c));
+  let offset = 44;
+  for (let i = 0; i < numSamples; i++) {
+    for (let c = 0; c < numChannels; c++) {
+      const s = Math.max(-1, Math.min(1, channels[c][i]));
+      view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+      offset += 2;
+    }
+  }
+
+  return new Blob([wavBuffer], { type: 'audio/wav' });
+}
+
+function writeStr(view: DataView, offset: number, str: string) {
+  for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+}
+
+/**
+ * Save the RAW (unprocessed) lung sound as ASC_Sound_XXXX.wav
+ * Counter auto-increments from 0001 to 9999 and wraps.
+ * Returns the filename used.
+ */
+export function saveRawSound(blob: Blob): string {
+  const filename = `ASC_Sound_${nextCounter(RAW_COUNTER_KEY)}.wav`;
+  downloadBlob(blob, filename);
+  console.log(`[Save] Raw sound → ${filename}`);
+  return filename;
+}
+
+/**
+ * Save the CLEANED lung sound as ASC_CleanedSound_XXXX.wav
+ * Counter auto-increments from 0001 to 9999 and wraps.
+ * Returns the filename used.
+ */
+export function saveCleanedSound(blob: Blob): string {
+  const filename = `ASC_CleanedSound_${nextCounter(CLEANED_COUNTER_KEY)}.wav`;
+  downloadBlob(blob, filename);
+  console.log(`[Save] Cleaned sound → ${filename}`);
+  return filename;
+}
+
+/**
+ * Reset both file counters back to 0 (next save will be _0001).
+ * Useful for testing.
+ */
+export function resetFileCounters(): void {
+  localStorage.removeItem(RAW_COUNTER_KEY);
+  localStorage.removeItem(CLEANED_COUNTER_KEY);
+}
+
+/**
+ * Save a WAV file for a single step. Does NOT overwrite other steps.
+ * For ESP32 single-file mode (lung_sound.wav), pass step=0 — 
+ * Analyzing.tsx will detect it and split into per-position segments.
+ */
 export function saveStepFile(step: number, file: File | Blob, name: string) {
   // Store file reference in sessionStorage as object URL
   const url = URL.createObjectURL(file);
   const raw = sessionStorage.getItem(SESSION_KEY);
   const session: Record<number, { url: string; name: string }> = raw ? JSON.parse(raw) : {};
-  // Save for all remaining steps (including current)
-  for (let i = step; i < 4; i++) {
-    session[i] = { url, name };
-  }
+  // Only save for the specific step — do NOT overwrite other steps
+  session[step] = { url, name };
   sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
 }
 
@@ -72,6 +255,7 @@ export function clearSession() {
   sessionStorage.removeItem(SESSION_KEY);
   sessionStorage.removeItem('auscura_results');
   sessionStorage.removeItem('esp32_auto_mode');
+  sessionStorage.removeItem('esp32_model_mode');
 }
 
 export function saveResults(results: StepResult[]) {

@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Layout from "@/components/Layout";
-import { Search, Loader2, CheckCircle, XCircle } from "lucide-react";
+import { Search, Loader2, CheckCircle, XCircle, AlertTriangle, RotateCcw } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   analyzeWav,
-  loadResults,
   saveResults,
   type StepResult,
 } from "@/lib/aiService";
@@ -87,16 +87,48 @@ async function splitWavIntoSegments(
   });
 }
 
+// ── Error state component ──────────────────────────────────────────────────
+const ErrorState = ({ message, onRetry }: { message: string; onRetry: () => void }) => (
+  <div className="flex flex-col items-center justify-center py-16 animate-fade-up">
+    <div className="w-24 h-24 rounded-full bg-destructive/10 flex items-center justify-center mb-6">
+      <AlertTriangle className="w-12 h-12 text-destructive" />
+    </div>
+    <h1 className="text-3xl font-bold mb-3 text-foreground">วิเคราะห์ไม่สำเร็จ</h1>
+    <p className="text-muted-foreground text-center max-w-md mb-2">
+      ไม่สามารถเชื่อมต่อ AI Service ได้ (port 8000)
+    </p>
+    <p className="text-sm text-destructive/80 bg-destructive/10 rounded-xl px-4 py-2 mb-8 max-w-md text-center font-mono">
+      {message}
+    </p>
+    <div className="flex gap-3">
+      <Button variant="outline" onClick={onRetry} className="gap-2">
+        <RotateCcw className="w-4 h-4" /> ลองใหม่
+      </Button>
+      <Button variant="ghost" onClick={() => window.history.back()}>
+        ย้อนกลับ
+      </Button>
+    </div>
+    <p className="mt-6 text-xs text-muted-foreground">
+      กรุณาตรวจสอบว่า Python AI Service กำลังทำงานอยู่ที่ port 8000
+    </p>
+  </div>
+);
+
 const Analyzing = () => {
   const navigate = useNavigate();
   const [status, setStatus] = useState<string[]>([]);
-  const [currentStep, setCurrentStep] = useState(0);
   const [progressPct, setProgressPct] = useState(0);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
 
     async function runAnalysis() {
+      setStatus([]);
+      setProgressPct(0);
+      setErrorMsg(null);
+
       const SESSION_KEY = "auscura_session";
       const raw = sessionStorage.getItem(SESSION_KEY);
       let session: Record<number, { url: string; name: string }> = raw
@@ -113,16 +145,21 @@ const Analyzing = () => {
 
       // ── 1-file ESP32 mode: split lung_sound.wav into 4 × 5s segments ──
       if (steps.length === 1 && session[steps[0]].name === "lung_sound.wav") {
-        setStatus(["กำลังแบ่งไฟล์เสียงเป็น 4 ตำแหน่ง (5วิ + 2วิ transition)..."]);
+        setStatus(["กำลังแบ่งไฟล์เสียงเป็น 4 ตำแหน่ง (5วิ ต่อตำแหน่ง)..."]);
 
         try {
           const { url } = session[steps[0]];
+
+          // ── Save combined URL so Result.tsx can show 1 full-recording player ──
+          sessionStorage.setItem("lung_sound_combined", url);
+
           const blobRes = await fetch(url);
           const combinedBlob = await blobRes.blob();
 
-          // Build segment map: pos0=0-5s, pos1=7-12s, pos2=14-19s, pos3=21-26s
+          // Build segment map: pos0=0–5s, pos1=5–10s, pos2=10–15s, pos3=15–20s
+          // No transition gap — button-driven recording starts immediately each time.
           const segmentDefs = Array.from({ length: TOTAL_POSITIONS }, (_, i) => ({
-            startSec: i * (SEGMENT_SEC + TRANSITION_SEC),
+            startSec: i * SEGMENT_SEC,
             durationSec: SEGMENT_SEC,
           }));
 
@@ -138,6 +175,13 @@ const Analyzing = () => {
           session = newSession;
           steps = [0, 1, 2, 3];
 
+          // Persist split session so AI analysis works per-segment
+          sessionStorage.setItem(SESSION_KEY, JSON.stringify(
+            Object.fromEntries(
+              Object.entries(newSession).map(([k, v]) => [k, { url: v.url, name: v.name }])
+            )
+          ));
+
           setStatus((s) => [...s, `✓ แบ่งไฟล์เสร็จแล้ว — ${TOTAL_POSITIONS} ตำแหน่ง`]);
           console.log("[Split] Combined WAV split into 4 segments:", segmentDefs);
         } catch (err) {
@@ -152,54 +196,48 @@ const Analyzing = () => {
         const step = steps[i];
         const { url, name } = session[step];
 
-        setCurrentStep(i);
-        // For single-file ESP32 mode, show a friendlier label
-        const label = name === "lung_sound.wav" ? "เสียงปอด (รวมทุกตำแหน่ง)" : (STEP_LABELS[step] ?? `จุดที่ ${step + 1}`);
+        const label = name === "lung_sound.wav"
+          ? "เสียงปอด (รวมทุกตำแหน่ง)"
+          : (STEP_LABELS[step] ?? `จุดที่ ${step + 1}`);
+
         setStatus((s) => [...s, `กำลังวิเคราะห์ ${label}...`]);
 
         try {
-          // Fetch the object URL back as a Blob then send to AI
           const blobRes = await fetch(url);
           const blob = await blobRes.blob();
           const file = new File([blob], name, { type: "audio/wav" });
 
           const prediction = await analyzeWav(file, name);
-
           results.push({ step, filename: name, prediction });
-          setStatus((s) => [...s, `✓ ${label}: วิเคราะห์เสร็จแล้ว`]);
+          setStatus((s) => [...s, `✓ ${label}`]);
         } catch (err: unknown) {
           const msg = err instanceof Error ? err.message : String(err);
-          console.warn(`[Fallback] AI ไม่สามารถวิเคราะห์ได้: ${msg} — สุ่มผลลัพธ์ Bronchial หรือ Vesicular`);
+          console.error(`[AI Error] step ${step}: ${msg}`);
 
-          // Fallback: randomly pick Vesicular (A) or Bronchial (C)
-          const fallbacks = [
-            {
-              label: "A",
-              type: "Vesicular (Normal)",
-              severity: "Good",
-              result_message: "เสียงปอดคุณปกติ (Vesicular) ไม่มีความเสี่ยงโรคปอด",
-              recommendation: "เสียงปอดคุณปกติ (Vesicular) ไม่มีความเสี่ยงโรคปอด",
-              clinical_note: "โดยทั่วไปไม่ชี้โรค",
-            },
-            {
-              label: "C",
-              type: "Bronchial",
-              severity: "Warning",
-              result_message: "เสียงปอดคุณมีแนวโน้มผิดปกติเล็กน้อย (Bronchial) มีความเสี่ยงเป็น ภาวะปอดทึบ/อักเสบ",
-              recommendation: "เสียงปอดคุณมีแนวโน้มผิดปกติเล็กน้อย (Bronchial) มีความเสี่ยงเป็น ภาวะปอดทึบ/อักเสบ",
-              clinical_note: "ภาวะปอดทึบ/ปอดอักเสบ (consolidation)",
-            },
-          ];
-          const fallback = fallbacks[Math.floor(Math.random() * fallbacks.length)];
+          // If it looks like a network failure (AI not running), show error screen
+          if (msg.includes("fetch") || msg.includes("Failed to fetch") || msg.includes("NetworkError") || msg.includes("ERR_CONNECTION_REFUSED")) {
+            if (!cancelled) {
+              setErrorMsg(`ไม่สามารถเชื่อมต่อได้: ${msg}`);
+            }
+            return;
+          }
 
-          results.push({ step, filename: name, prediction: fallback });
-          setStatus((s) => [...s, `✓ ${label}: วิเคราะห์เสร็จแล้ว (fallback)`]);
+          // If AI returned an application error (e.g., 422, 500), record it but continue
+          results.push({ step, filename: name, prediction: null, error: msg });
+          setStatus((s) => [...s, `✗ ${label}: ${msg}`]);
         }
 
         setProgressPct(Math.round(((i + 1) / steps.length) * 100));
       }
 
       if (cancelled) return;
+
+      // If every step failed, show error
+      const successCount = results.filter((r) => r.prediction !== null).length;
+      if (successCount === 0) {
+        setErrorMsg("AI วิเคราะห์ไม่สำเร็จในทุกตำแหน่ง กรุณาตรวจสอบไฟล์เสียงและ AI Service");
+        return;
+      }
 
       saveResults(results);
 
@@ -235,7 +273,15 @@ const Analyzing = () => {
 
     runAnalysis();
     return () => { cancelled = true; };
-  }, [navigate]);
+  }, [navigate, retryKey]);
+
+  if (errorMsg) {
+    return (
+      <Layout>
+        <ErrorState message={errorMsg} onRetry={() => setRetryKey((k) => k + 1)} />
+      </Layout>
+    );
+  }
 
   return (
     <Layout>

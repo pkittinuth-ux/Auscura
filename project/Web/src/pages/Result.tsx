@@ -1,7 +1,7 @@
 import { useNavigate, useParams, Link } from "react-router-dom";
 import Layout from "@/components/Layout";
 import { Button } from "@/components/ui/button";
-import { Smile, Meh, Frown, AlertOctagon, RotateCcw, Home, Activity, Play } from "lucide-react";
+import { Smile, Meh, Frown, AlertOctagon, RotateCcw, Home, Volume2, Activity } from "lucide-react";
 import { loadResults, type StepResult } from "@/lib/aiService";
 
 type ResultType = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "I" | "J" | "E + F" | "E + G" | "E + H" | "F + H" | "G + I" | "D + A" | "D + B" | "D + C" | "D + E" | "D + F" | "D + G" | "D + H" | "D + I" | "D + J" | "J + G" | "error";
@@ -18,176 +18,86 @@ const config: Record<ResultType, {
     Icon: Smile,
     color: "hsl(var(--success))",
     bg: "bg-success/10",
-    message: "เสียงปอดคุณปกติ (Vescular) ไม่มีความเสี่ยงโรคปอด",
+    message: "ภาพรวมเสียงปอดอยู่ในเกณฑ์ปกติ  (Vesicular)",
   },
   B: {
     label: "Good",
     Icon: Smile,
     color: "hsl(var(--success))",
     bg: "bg-success/10",
-    message: "เสียงปอดคุณปกติ (Normal) ไม่มีความเสี่ยงโรคปอด",
+    message: "ไม่พบเสียงผิดปกติแบบเด่นชัด (Normal)",
   },
   C: {
     label: "Warning ควรปรึกษาแพทย์",
     Icon: Meh,
     color: "hsl(var(--warning))",
     bg: "bg-warning/10",
-    message: "เสียงปอดคุณมีแนวโน้มผิดปกติเล็กน้อย (Bronchial) มีความเสี่ยงเป็น ภาวะปอดทึบ/อักเสบ",
+    message: "พบรูปแบบเสียงที่ต่างจากปกติ แนะนำติดตาม/ประเมินเพิ่มเติม (Bronchial)",
   },
   D: {
     label: "Bad พบแพทย์ด่วน",
     Icon: Frown,
     color: "hsl(var(--destructive))",
     bg: "bg-destructive/10",
-    message: "เสียงปอดของคุณผิดปกติ (Stridor) มีความเสี่ยงเป็น croup/สิ่งแปลกปลอม/บวมกล่องเสียง (อาการ: หายใจลำบาก)",
+    message: "พบเสียงแหลมคล้ายอุดกั้นทางเดินหายใจส่วนบน แนะนำให้พบแพทย์/ผู้เชี่ยวชาญโดยเร็ว (Stridor)",
   },
   E: {
     label: "Warning ควรปรึกษาแพทย์",
     Icon: Meh,
     color: "hsl(var(--warning))",
     bg: "bg-warning/10",
-    message: "เสียงปอดคุณมีแนวโน้มผิดปกติเล็กน้อย (Wheeze) มีความเสี่ยงเป็นโรคหลอดลมตีบ",
+    message: "พบเสียงหวีดค่ะ อาจเกี่ยวกับหลอดลมตีบ แนะนำสังเกตอาการและประเมินเพิ่มเติม (Wheeze)",
   },
   F: {
     label: "Warning ควรปรึกษาแพทย์",
     Icon: Meh,
     color: "hsl(var(--warning))",
     bg: "bg-warning/10",
-    message: "เสียงปอดคุณมีแนวโน้มผิดปกติเล็กน้อ (Rhonchi) มีความเสี่ยงเป็น หลอดลมอักเสบ (bronchitis), COPD, ภาวะมีเสมหะ (อาการ: ไอมีเสมหะ)",
+    message: "พบเสียงครืดคราดค่ะ อาจมีเสมหะ/การอุดกั้น แนะนำประเมินเพิ่มเติม (Rhonchi)",
   },
   G: {
     label: "Warning ควรปรึกษาแพทย์",
     Icon: Meh,
     color: "hsl(var(--warning))",
     bg: "bg-warning/10",
-    message: "เสียงปอดคุณมีแนวโน้มผิดปกติเล็กน้อ (Fine Crackles) มีความเสี่ยงเป็น ภาวะน้ำท่วมปอด/หัวใจล้มเหลว, โรคปอดคั่นระหว่าง, ปอดอักเสบ",
+    message: "พบเสียงแตกละเอียดค่ะ แนะนำติดตาม/ตรวจเพิ่มเติมเพื่อความมั่นใจ (Fine Crackles)",
   },
   H: {
     label: "Bad พบแพทย์ด่วน",
     Icon: Frown,
     color: "hsl(var(--destructive))",
     bg: "bg-destructive/10",
-    message: "พบเสียงแตกหยาบค่ะ ถ้ามีหอบ/ไข้/เหนื่อย แนะนำพบแพทย์",
+    message: "พบเสียงแตกหยาบค่ะ ถ้ามีหอบ/ไข้/เหนื่อย แนะนำพบแพทย์ (Coarse Crackles)",
   },
   I: {
     label: "Bad พบแพทย์ด่วน",
     Icon: Frown,
     color: "hsl(var(--destructive))",
     bg: "bg-destructive/10",
-    message: "พบเสียงเสียดสีค่ะ ถ้ามีเจ็บหน้าอก/หายใจลำบาก แนะนำพบแพทย์",
+    message: "พบเสียงเสียดสีค่ะ ถ้ามีเจ็บหน้าอก/หายใจลำบาก แนะนำพบแพทย์ (Pleural Rub)",
   },
   J: {
     label: "Warning ควรปรึกษาแพทย์",
     Icon: Meh,
     color: "hsl(var(--warning))",
     bg: "bg-warning/10",
-    message: "พบเสียงสั้นคล้าย squeak ค่ะ แนะนำประเมินเพิ่มเติม",
+    message: "พบเสียงสั้นคล้าย squeak ค่ะ แนะนำประเมินเพิ่มเติม (Squawks)",
   },
-  "E + F": {
-    label: "Bad พบแพทย์ด่วน",
-    Icon: Frown,
-    color: "hsl(var(--destructive))",
-    bg: "bg-destructive/10",
-    message: "พบทั้งเสียงหวีดและเสียงครืดคราดค่ะ แนะนำประเมินเพิ่มเติม",
-  },
-  "E + G": {
-    label: "Bad พบแพทย์ด่วน",
-    Icon: Frown,
-    color: "hsl(var(--destructive))",
-    bg: "bg-destructive/10",
-    message: "พบหลายกลไกพร้อมกันค่ะ แนะนำตรวจเพิ่มเติมเพื่อความปลอดภัย",
-  },
-  "E + H": {
-    label: "Bad พบแพทย์ด่วน",
-    Icon: Frown,
-    color: "hsl(var(--destructive))",
-    bg: "bg-destructive/10",
-    message: "พบเสียงหวีดร่วมเสียงแตกหยาบค่ะ แนะนำพบแพทย์ถ้ามีหอบ/ไข้/เหนื่อย",
-  },
-  "F + H": {
-    label: "Bad พบแพทย์ด่วน",
-    Icon: Frown,
-    color: "hsl(var(--destructive))",
-    bg: "bg-destructive/10",
-    message: "เหมือนมีเสมหะร่วมกับเสียงแตกค่ะ แนะนำตรวจเพิ่ม",
-  },
-  "G + I": {
-    label: "Bad พบแพทย์ด่วน",
-    Icon: Frown,
-    color: "hsl(var(--destructive))",
-    bg: "bg-destructive/10",
-    message: "พบเสียงแตกและเสียงเสียดสีร่วมกันค่ะ แนะนำพบแพทย์เพื่อประเมินสาเหตุ",
-  },
-  "D + A": {
-    label: "Bad พบแพทย์ด่วน",
-    Icon: Frown,
-    color: "hsl(var(--destructive))",
-    bg: "bg-destructive/10",
-    message: "เสียงปอดของคุณผิดปกติ (Stridor + Normal) มีความเสี่ยงเป็น croup/สิ่งแปลกปลอม/บวมกล่องเสียง",
-  },
-  "D + B": {
-    label: "Bad พบแพทย์ด่วน",
-    Icon: Frown,
-    color: "hsl(var(--destructive))",
-    bg: "bg-destructive/10",
-    message: "เสียงปอดของคุณผิดปกติ (Stridor + Normal) มีความเสี่ยงเป็น croup/สิ่งแปลกปลอม/บวมกล่องเสียง",
-  },
-  "D + C": {
-    label: "Bad พบแพทย์ด่วน",
-    Icon: Frown,
-    color: "hsl(var(--destructive))",
-    bg: "bg-destructive/10",
-    message: "เสียงปอดของคุณผิดปกติ (Stridor + Atelectasis) มีความเสี่ยงเป็น croup/สิ่งแปลกปลอม/บวมกล่องเสียง + atelectasis",
-  },
-  "D + E": {
-    label: "Bad พบแพทย์ด่วน",
-    Icon: Frown,
-    color: "hsl(var(--destructive))",
-    bg: "bg-destructive/10",
-    message: "เสียงปอดของคุณผิดปกติ (Stridor + Wheezing) มีความเสี่ยงเป็น croup/สิ่งแปลกปลอม/บวมกล่องเสียง + Asthma/COPD",
-  },
-  "D + F": {
-    label: "Bad พบแพทย์ด่วน",
-    Icon: Frown,
-    color: "hsl(var(--destructive))",
-    bg: "bg-destructive/10",
-    message: "เสียงปอดของคุณผิดปกติ (Stridor + Rhonchi) มีความเสี่ยงเป็น croup/สิ่งแปลกปลอม/บวมกล่องเสียง + bronchitis/เสมหะ",
-  },
-  "D + G": {
-    label: "Bad พบแพทย์ด่วน",
-    Icon: Frown,
-    color: "hsl(var(--destructive))",
-    bg: "bg-destructive/10",
-    message: "เสียงปอดของคุณผิดปกติ (Stridor + Fine Crackles) มีความเสี่ยงเป็น croup/สิ่งแปลกปลอม/บวมกล่องเสียง + pulmonary edema/CHF",
-  },
-  "D + H": {
-    label: "Bad พบแพทย์ด่วน",
-    Icon: Frown,
-    color: "hsl(var(--destructive))",
-    bg: "bg-destructive/10",
-    message: "เสียงปอดของคุณผิดปกติ (Stridor + Coarse Crackles) มีความเสี่ยงเป็น croup/สิ่งแปลกปลอม/บวมกล่องเสียง + pneumonia",
-  },
-  "D + I": {
-    label: "Bad พบแพทย์ด่วน",
-    Icon: Frown,
-    color: "hsl(var(--destructive))",
-    bg: "bg-destructive/10",
-    message: "เสียงปอดของคุณผิดปกติ (Stridor + Pleural Friction Rub) มีความเสี่ยงเป็น croup/สิ่งแปลกปลอม/บวมกล่องเสียง + pleurisy",
-  },
-  "D + J": {
-    label: "Bad พบแพทย์ด่วน",
-    Icon: Frown,
-    color: "hsl(var(--destructive))",
-    bg: "bg-destructive/10",
-    message: "เสียงปอดของคุณผิดปกติ (Stridor + Squawks) มีความเสี่ยงเป็น croup/สิ่งแปลกปลอม/บวมกล่องเสียง + hypersensitivity pneumonitis",
-  },
-  "J + G": {
-    label: "Bad พบแพทย์ด่วน",
-    Icon: Frown,
-    color: "hsl(var(--destructive))",
-    bg: "bg-destructive/10",
-    message: "พบเสียงสั้นร่วมกับเสียงแตก แนะนำประเมินเพิ่มเติม",
-  },
+  "E + F": { label: "Bad พบแพทย์ด่วน", Icon: Frown, color: "hsl(var(--destructive))", bg: "bg-destructive/10", message: "พบทั้งเสียงหวีดและเสียงครืดคราด แนะนำประเมินเพิ่มเติม" },
+  "E + G": { label: "Bad พบแพทย์ด่วน", Icon: Frown, color: "hsl(var(--destructive))", bg: "bg-destructive/10", message: "พบหลายกลไกพร้อมกัน แนะนำตรวจเพิ่มเติมเพื่อความปลอดภัย" },
+  "E + H": { label: "Bad พบแพทย์ด่วน", Icon: Frown, color: "hsl(var(--destructive))", bg: "bg-destructive/10", message: "พบเสียงหวีดร่วมเสียงแตกหยาบ แนะนำพบแพทย์ถ้ามีหอบ/ไข้/เหนื่อย" },
+  "F + H": { label: "Bad พบแพทย์ด่วน", Icon: Frown, color: "hsl(var(--destructive))", bg: "bg-destructive/10", message: "เหมือนมีเสมหะร่วมกับเสียงแตก แนะนำตรวจเพิ่ม" },
+  "G + I": { label: "Bad พบแพทย์ด่วน", Icon: Frown, color: "hsl(var(--destructive))", bg: "bg-destructive/10", message: "พบเสียงแตกและเสียงเสียดสีร่วมกัน แนะนำพบแพทย์เพื่อประเมินสาเหตุ" },
+  "D + A": { label: "Bad พบแพทย์ด่วน", Icon: Frown, color: "hsl(var(--destructive))", bg: "bg-destructive/10", message: "เสียงปอดของคุณผิดปกติ (Stridor + Normal) มีความเสี่ยงเป็น croup/สิ่งแปลกปลอม/บวมกล่องเสียง" },
+  "D + B": { label: "Bad พบแพทย์ด่วน", Icon: Frown, color: "hsl(var(--destructive))", bg: "bg-destructive/10", message: "เสียงปอดของคุณผิดปกติ (Stridor + Normal) มีความเสี่ยงเป็น croup/สิ่งแปลกปลอม/บวมกล่องเสียง" },
+  "D + C": { label: "Bad พบแพทย์ด่วน", Icon: Frown, color: "hsl(var(--destructive))", bg: "bg-destructive/10", message: "เสียงปอดของคุณผิดปกติ (Stridor + Atelectasis) มีความเสี่ยงเป็น croup/สิ่งแปลกปลอม/บวมกล่องเสียง + atelectasis" },
+  "D + E": { label: "Bad พบแพทย์ด่วน", Icon: Frown, color: "hsl(var(--destructive))", bg: "bg-destructive/10", message: "เสียงปอดของคุณผิดปกติ (Stridor + Wheezing) มีความเสี่ยงเป็น croup/สิ่งแปลกปลอม/บวมกล่องเสียง + Asthma/COPD" },
+  "D + F": { label: "Bad พบแพทย์ด่วน", Icon: Frown, color: "hsl(var(--destructive))", bg: "bg-destructive/10", message: "เสียงปอดของคุณผิดปกติ (Stridor + Rhonchi) มีความเสี่ยงเป็น croup/สิ่งแปลกปลอม/บวมกล่องเสียง + bronchitis/เสมหะ" },
+  "D + G": { label: "Bad พบแพทย์ด่วน", Icon: Frown, color: "hsl(var(--destructive))", bg: "bg-destructive/10", message: "เสียงปอดของคุณผิดปกติ (Stridor + Fine Crackles) มีความเสี่ยงเป็น croup/สิ่งแปลกปลอม/บวมกล่องเสียง + pulmonary edema/CHF" },
+  "D + H": { label: "Bad พบแพทย์ด่วน", Icon: Frown, color: "hsl(var(--destructive))", bg: "bg-destructive/10", message: "เสียงปอดของคุณผิดปกติ (Stridor + Coarse Crackles) มีความเสี่ยงเป็น croup/สิ่งแปลกปลอม/บวมกล่องเสียง + pneumonia" },
+  "D + I": { label: "Bad พบแพทย์ด่วน", Icon: Frown, color: "hsl(var(--destructive))", bg: "bg-destructive/10", message: "เสียงปอดของคุณผิดปกติ (Stridor + Pleural Friction Rub) มีความเสี่ยงเป็น croup/สิ่งแปลกปลอม/บวมกล่องเสียง + pleurisy" },
+  "D + J": { label: "Bad พบแพทย์ด่วน", Icon: Frown, color: "hsl(var(--destructive))", bg: "bg-destructive/10", message: "เสียงปอดของคุณผิดปกติ (Stridor + Squawks) มีความเสี่ยงเป็น croup/สิ่งแปลกปลอม/บวมกล่องเสียง + hypersensitivity pneumonitis" },
+  "J + G": { label: "Bad พบแพทย์ด่วน", Icon: Frown, color: "hsl(var(--destructive))", bg: "bg-destructive/10", message: "พบเสียงสั้นร่วมกับเสียงแตก แนะนำประเมินเพิ่มเติม" },
   error: {
     label: "Error",
     Icon: AlertOctagon,
@@ -209,28 +119,57 @@ const SEV_BG: Record<string, string> = {
   Bad: "bg-destructive/10 border-destructive/30",
 };
 
+// ── Audio Player Component ──────────────────────────────────────────────────
+const AudioPlayer = ({ url, label }: { url: string; label: string }) => (
+  <div className="mt-3 pt-3 border-t border-border/40">
+    <div className="flex items-center gap-2 mb-2">
+      <Volume2 className="w-3.5 h-3.5 text-muted-foreground" />
+      <span className="text-xs text-muted-foreground font-medium">{label}</span>
+    </div>
+    <audio
+      controls
+      src={url}
+      className="w-full h-9 rounded-lg"
+      style={{ accentColor: "hsl(var(--primary))" }}
+      preload="metadata"
+    />
+  </div>
+);
+
 const Result = () => {
   const { type = "A" } = useParams();
   const navigate = useNavigate();
   const r = config[type as ResultType] || config.A;
   const { Icon } = r;
 
-  const results: StepResult[] = loadResults();
+  const results: StepResult[] = (() => { try { return loadResults(); } catch { return []; } })();
   const hasRealData = results.length > 0;
 
-  const sessionRaw = typeof window !== "undefined" ? sessionStorage.getItem("auscura_session") : null;
-  const sessionData: Record<number, { url: string; name: string }> = sessionRaw ? JSON.parse(sessionRaw) : {};
-
-
-  // Find the representative result to show in the detailed card
-  const repResult = hasRealData
-    ? [...results].sort((a, b) => {
-      const rank: Record<string, number> = { Good: 0, Warning: 1, Bad: 2 };
-      const rankA = a.prediction ? (rank[a.prediction.severity] ?? 0) : -1;
-      const rankB = b.prediction ? (rank[b.prediction.severity] ?? 0) : -1;
-      return rankB - rankA;
-    })[0]
+  // Full combined recording URL (saved before splitting in Analyzing.tsx)
+  const combinedAudioUrl = typeof window !== "undefined"
+    ? sessionStorage.getItem("lung_sound_combined") ?? null
     : null;
+
+  // Fallback: if no combined URL, try first session entry
+  const sessionRaw = typeof window !== "undefined" ? sessionStorage.getItem("auscura_session") : null;
+  const sessionData: Record<number, { url: string; name: string }> = (() => {
+    try { return sessionRaw ? JSON.parse(sessionRaw) : {}; } catch { return {}; }
+  })();
+  const fallbackAudioUrl = combinedAudioUrl ?? (Object.values(sessionData)[0]?.url ?? null);
+
+  // Sort results worst → best for display
+  const sortedResults = [...results].sort((a, b) => {
+    const rank: Record<string, number> = { Good: 0, Warning: 1, Bad: 2 };
+    const rankA = a.prediction ? (rank[a.prediction.severity] ?? 0) : -1;
+    const rankB = b.prediction ? (rank[b.prediction.severity] ?? 0) : -1;
+    return rankB - rankA;
+  });
+
+  const worstResult = sortedResults[0] ?? null;
+
+  // Determine if we have multiple distinct audio URLs (per-step mode)
+  const audioEntries = Object.entries(sessionData) as [string, { url: string; name: string }][];
+  const hasMultipleAudio = audioEntries.length > 1;
 
   return (
     <Layout>
@@ -257,70 +196,88 @@ const Result = () => {
           </div>
 
           <p className="text-2xl text-foreground leading-relaxed max-w-xl mx-auto mb-4">
-            {/* Use AI result_message from worst result if available */}
             {hasRealData
-              ? results
-                .filter((s) => s.prediction)
-                .sort((a, b) => {
-                  const rank = { Good: 0, Warning: 1, Bad: 2 };
-                  return (rank[b.prediction!.severity] ?? 0) - (rank[a.prediction!.severity] ?? 0);
-                })[0]?.prediction?.result_message ?? r.message
+              ? sortedResults.find((s) => s.prediction)?.prediction?.result_message ?? r.message
               : r.message}
           </p>
+
+
 
           {type === "error" && (
             <Button
               size="lg"
               onClick={() => navigate("/")}
-              className="gradient-hero h-12 px-8 mb-4"
+              className="gradient-hero h-12 px-8 mt-6"
             >
               <Home className="mr-2 w-4 h-4" /> กลับหน้าแรก
             </Button>
           )}
         </div>
 
-        {/* Step Result Details (Single Card Case) */}
-        {hasRealData && repResult && (
-          <div className="mb-8 text-left animate-fade-up" style={{ animationDelay: "0.2s" }}>
-            <h2 className="text-2xl font-bold mb-4 px-2 text-foreground text-center">รายละเอียดเสียงบันทึกปอด</h2>
-            <div className="max-w-md mx-auto">
-              {(() => {
-                const audioUrl = sessionData[repResult.step]?.url || Object.values(sessionData)[0]?.url;
+        {/* Single full-recording audio player + overall findings summary */}
+        {hasRealData && (
+          <div className="mb-8 animate-fade-up" style={{ animationDelay: "0.2s" }}>
 
-                return (
-                  <div
-                    className={`bg-card rounded-2xl p-6 border shadow-elegant flex flex-col gap-4 ${repResult.prediction ? SEV_BG[repResult.prediction.severity] : "border-border"
-                      }`}
-                  >
-                    <div className="flex justify-between items-start">
-                      <div>
-                        <div className="text-sm font-semibold text-muted-foreground mb-1">
-                          ตรวจผ่านสายฟังเสียงปอด (รวมทุกตำแหน่ง)
-                        </div>
-                        <div className="text-xl font-bold">
-                          {repResult.prediction ? repResult.prediction.type : repResult.error ? "ข้อผิดพลาด" : "ไม่ทราบผล"}
-                        </div>
-                        {repResult.prediction && (
-                          <div className={`text-sm font-semibold mt-1 ${SEV_COLOR[repResult.prediction.severity]}`}>
-                            {repResult.prediction.label}
-                          </div>
-                        )}
+            {/* ── Full recording player ── */}
+            {fallbackAudioUrl && (
+              <div className="bg-card rounded-2xl border border-border/50 shadow-elegant p-5 mb-4">
+                <div className="flex items-center gap-2 mb-3">
+                  <Volume2 className="w-4 h-4 text-primary" />
+                  <span className="text-sm font-semibold text-foreground">เสียงปอดทั้งหมด (~20 วินาที)</span>
+                </div>
+                <audio
+                  controls
+                  src={fallbackAudioUrl}
+                  className="w-full h-10 rounded-lg"
+                  style={{ accentColor: "hsl(var(--primary))" }}
+                  preload="metadata"
+                />
+              </div>
+            )}
+
+            {/* ── Per-position summary table ── */}
+            <div className="bg-card rounded-2xl border border-border/50 shadow-elegant overflow-hidden">
+              <div className="px-5 py-3 border-b border-border/40">
+                <h2 className="text-base font-bold text-foreground">สรุปผลแต่ละตำแหน่ง</h2>
+              </div>
+              <div className="divide-y divide-border/30">
+                {[...results].sort((a, b) => a.step - b.step).map((res) => {
+                  const posNumber = res.step + 1;
+                  const stepLabel = STEP_LABELS[res.step] ?? `จุดที่ ${posNumber}`;
+                  const sevBg  = res.prediction ? SEV_BG[res.prediction.severity]  : "border-border";
+                  const sevCol = res.prediction ? SEV_COLOR[res.prediction.severity]: "text-muted-foreground";
+
+                  return (
+                    <div key={res.step} className="flex items-center gap-4 px-5 py-3.5">
+                      {/* Position number */}
+                      <div className={`w-7 h-7 rounded-full flex-shrink-0 flex items-center justify-center text-xs font-bold text-white
+                        ${res.prediction?.severity === "Bad" ? "bg-destructive" :
+                          res.prediction?.severity === "Warning" ? "bg-yellow-500" : "bg-success"}`}>
+                        {posNumber}
                       </div>
-                      {repResult.prediction && (
-                        <div className={`p-2.5 rounded-full ${repResult.prediction.severity === "Bad" ? "bg-destructive/20 text-destructive" : repResult.prediction.severity === "Warning" ? "bg-yellow-500/20 text-yellow-500" : "bg-success/20 text-success"}`}>
-                          <Activity className="w-6 h-6" />
+
+                      {/* Position name */}
+                      <div className="w-24 flex-shrink-0">
+                        <div className="text-xs text-muted-foreground">{stepLabel}</div>
+                      </div>
+
+                      {/* Sound type */}
+                      <div className="flex-1">
+                        <span className="text-sm font-semibold text-foreground">
+                          {res.prediction ? res.prediction.type : res.error ? "Error" : "—"}
+                        </span>
+                      </div>
+
+                      {/* Severity badge */}
+                      {res.prediction && (
+                        <div className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${sevBg} ${sevCol}`}>
+                          {res.prediction.label}
                         </div>
                       )}
                     </div>
-                    {audioUrl && (
-                      <div className="mt-2 pt-2 border-t border-border/50 flex items-center justify-center gap-2 py-3 px-4 bg-muted/50 rounded-xl border border-dashed border-border text-muted-foreground select-none">
-                        <Play className="w-4 h-4 opacity-40" />
-                        <span className="text-xs font-semibold tracking-wider uppercase">Working On</span>
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
+                  );
+                })}
+              </div>
             </div>
           </div>
         )}

@@ -1,0 +1,19 @@
+# Large datasets & local cache
+.cache/
+Auscura - วช/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+
+# Vite / Node artifacts
+node_modules/
+vite.config.ts.timestamp-*.mjs
+dist/
+.vercel/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
